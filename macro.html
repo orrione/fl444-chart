@@ -419,7 +419,6 @@ table.cbt .r { text-align: right }
       <div class="mark"><svg class="i"><use href="#i-pulse"/></svg></div>
       <div><b>FL444 Macro Desk<em id="ver" hidden></em></b><span id="wk">—</span></div>
     </div>
-    <span class="pill" id="clima" hidden></span>
     <div class="spacer"></div>
     <div class="next" id="nextbox" hidden>
       <div class="ic"><svg class="i"><use href="#i-bolt"/></svg></div>
@@ -629,13 +628,6 @@ table.cbt .r { text-align: right }
     D = d;
     if (d.bot) { $("ver").textContent = "v" + d.bot; $("ver").hidden = false; }   // versione del bot (02/12/2026)
     $("wk").textContent = "Settimana " + dm(d.week[0] + 86400) + " – " + dm(d.week[1] - 86400 * 2);
-    var cl = $("clima");
-    if (d.clima) {
-      cl.hidden = false;
-      cl.className = "pill " + (d.clima === "risk-on" ? "ok" : d.clima === "risk-off" ? "bad" : "");
-      cl.innerHTML = '<span class="dot"></span>' + esc(d.clima === "misto" ? "Clima misto" : d.clima.replace("risk", "Risk"));
-      cl.title = "Clima del mercato dalle notizie (AI)";
-    } else cl.hidden = true;
     $("stamp").textContent = "dati " + hm(d.made);
     $("stamp").title = "Calendario letto alle " + (d.cal ? hm(d.cal) : "—") + (d.ai ? " · temi e driver delle " + hm(d.ai) + " (" + (d.ai_by || "AI") + ")" : "") +
       " · la pagina si aggiorna da sola ogni 5 minuti";
@@ -863,7 +855,7 @@ table.cbt .r { text-align: right }
       "<li><b>Tassi</b> (60%): il tasso previsto per la prossima riunione, +1 rialzo e −1 taglio; senza previsione l'ultima mossa (piena entro 90 giorni, metà entro 180).</li>" +
       "<li><b>Sorprese</b> (40%): i dati ad alto e medio impatto degli ultimi 14 giorni migliori o peggiori delle attese, giudicati da Forex Factory.</li>" +
       "<li><b>Punteggio</b>: 0,6 × tassi + 0,4 × sorprese, meno la media delle otto valute (conta il confronto). BUY da +0,25, SELL da −0,25.</li>" +
-      "<li>Temi, clima e driver li scrive l'AI dalle notizie di Forex Factory, al massimo ogni 2 ore; il bias non lo decide l'AI.</li></ul></div>";
+      "<li>Temi e driver li scrive l'AI dalle notizie di Forex Factory, al massimo ogni 2 ore; il bias non lo decide l'AI.</li></ul></div>";
     $("t-in").innerHTML = h;
   }
   function num(v) { return (v > 0 ? "+" : "") + Number(v).toFixed(2).replace(".", ","); }
