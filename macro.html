@@ -182,6 +182,11 @@ td.act.pos { color: var(--up) !important; font-weight: 700 } td.act.neg { color:
 .nowrow td { padding: 0 !important; border: 0 !important; position: relative; height: 0 }
 .nowrow div { height: 2px; background: linear-gradient(90deg, var(--accent), transparent) }
 .nowrow span { position: absolute; right: 12px; top: -9px; font: 700 10px var(--mono); color: #fff; background: var(--accent); padding: 1px 6px; border-radius: 4px }
+/* 03/12/2026 (segnalazione di Marco): la linea dell'ora in cima, senza news passate, finiva sotto l'intestazione fissa e
+   l'etichetta era tagliata: li' ha una riga sua, con l'etichetta dentro */
+.nowrow.first td { height: 20px }
+.nowrow.first div { position: absolute; left: 0; right: 0; top: 9px }
+.nowrow.first span { top: 3px }
 
 /* temi */
 .themes { padding: 10px; display: grid; gap: 8px }
@@ -691,7 +696,7 @@ table.cbt .r { text-align: right }
     $("today").hidden = !evs.length;
     evs.forEach(function (e) {
       var past = e.t <= n;
-      if (isToday && !past && !lined) { lined = true; h += '<tr class="nowrow"><td colspan="8"><div></div><span>' + hm(n) + "</span></td></tr>"; }
+      if (isToday && !past && !lined) { lined = true; h += '<tr class="nowrow' + (h ? "" : " first") + '"><td colspan="8"><div></div><span>' + hm(n) + "</span></td></tr>"; }
       var cls = (past ? "past" : "") + (nx && e.t === nx.t && !past ? " nx" : "") + (sel && e.c !== sel ? " dim" : "");
       var st = past ? (e.a ? '<span class="done" title="Uscito">' + ic("i-check") + "</span>" : '<span class="done" title="Senza dato o in attesa">' + ic("i-clock") + "</span>")
                     : '<span class="eta">' + eta(e.t) + "</span>";
