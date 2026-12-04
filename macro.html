@@ -489,7 +489,15 @@ table.cbt .r { text-align: right }
   var root = document.documentElement;
   var tg = window.Telegram && window.Telegram.WebApp;
   var inTg = !!(tg && tg.initData);
-  if (inTg) { try { tg.ready(); tg.expand(); } catch (e) {} }
+  if (inTg) {
+    try { tg.ready(); tg.expand(); } catch (e) {}
+    // 04/12/2026 (richiesta di Marco, come BotFather): su telefono e tablet (Android, iOS) lo schermo intero
+    // all'apertura; sul computer la finestra di Telegram (ci si arriva con il pulsante dello schermo intero)
+    try {
+      if (/^(android|ios)$/.test(tg.platform || "") && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0")
+          && typeof tg.requestFullscreen === "function" && !tg.isFullscreen) tg.requestFullscreen();
+    } catch (e) {}
+  }
 
   var RELOAD_MS = 5 * 60 * 1000;          // la pagina rilegge il gist da sola: lavoro del dispositivo, non del bot
   var TZ = "Europe/Rome";
@@ -551,7 +559,8 @@ table.cbt .r { text-align: right }
     b.classList.toggle("on", on);
   }
   if (tgFull || docFull) {
-    $("full").hidden = false;
+    // 04/12/2026 (richiesta di Marco): su telefono e tablet si apre gia' a schermo intero, il pulsante non serve
+    $("full").hidden = tgFull && /^(android|ios)$/.test(tg.platform || "");
     $("full").onclick = function () {
       try {
         if (tgFull) { if (tg.isFullscreen) tg.exitFullscreen(); else tg.requestFullscreen(); }
