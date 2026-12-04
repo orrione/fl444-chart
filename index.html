@@ -25,6 +25,7 @@
   --lv38: #1e9a68; --lv61: #c99a0e; --lv78: #dd7a17; --lv100: #c4501a; --lv138: #d12f2f; --lvpp: #8794a1;
   --burnt: #a8b3bd; --pos: #6d4fd1;
   --hi: #fff6dc; --err: #b42318;
+  --s2: #e4eaf0; --on-bg: #dcebf9; --on-line: #9cc3ea; --seg-on: #ffffff;
   --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-num: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
@@ -33,13 +34,15 @@
   --up: #3dbb87; --down: #ee6a79; --up-faded: #23473a; --down-faded: #4d2a31;
   --lv38: #3dbb87; --lv61: #e2b63a; --lv78: #f0954a; --lv100: #ec7546; --lv138: #f2545b; --lvpp: #7c8b9b;
   --burnt: #4f5d6b; --pos: #a58cf5;
-  --hi: #2c2a1c; --err: #f2545b; color-scheme: dark } }
+  --hi: #2c2a1c; --err: #f2545b; --s2: #1f2b38; --on-bg: #203247; --on-line: #2f4a66; --seg-on: #2a3a4c;
+  color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0e1621; --surface: #17212b; --fg: #e4ebf2; --muted: #8a9aab; --line: #263444; --accent: #5ea8f2;
   --up: #3dbb87; --down: #ee6a79; --up-faded: #23473a; --down-faded: #4d2a31;
   --lv38: #3dbb87; --lv61: #e2b63a; --lv78: #f0954a; --lv100: #ec7546; --lv138: #f2545b; --lvpp: #7c8b9b;
   --burnt: #4f5d6b; --pos: #a58cf5;
-  --hi: #2c2a1c; --err: #f2545b; color-scheme: dark }
+  --hi: #2c2a1c; --err: #f2545b; --s2: #1f2b38; --on-bg: #203247; --on-line: #2f4a66; --seg-on: #2a3a4c;
+  color-scheme: dark }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
@@ -54,12 +57,19 @@ h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .sub { color: var(--muted); font-size: 13px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 button { font: inherit; color: var(--fg); }
-.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
-.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.chip[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+/* 04/12/2026 (richiesta di Marco, mockup docs/mockup/Grafici_Comandi_Mobile.html, scelta A): interruttori pieni e
+   controlli segmentati, come le app di trading; prima pillole con il bordo e il testo barrato da spento */
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+.chip[aria-pressed] { background: var(--s2); border-color: transparent; color: var(--muted); font-weight: 600; }
+.chip[aria-pressed="true"] { background: var(--on-bg); border-color: var(--on-line); color: var(--fg); }
 .chip.plain { margin-left: auto; }
 .chip.icon { padding: 5px 9px; display: inline-flex; align-items: center; }
 .chip.icon svg { width: 14px; height: 14px; display: block; }
+/* 04/12/2026 (richiesta di Marco): sul computer lo schermo intero sempre in alto a destra, nel grafico singolo e nella
+   griglia; la prima riga lascia il suo posto */
+.app { position: relative; }
+#fs, #gfs { position: absolute; top: 0; right: 0; z-index: 2; }
+body.fsbtn header, body.fsbtn .gbar { padding-right: 44px; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .info { font-size: 13px; color: var(--muted); }
 .info b { color: var(--fg); font-weight: 600; }
@@ -101,10 +111,33 @@ body.multi .app { max-width: none; }
 .grow { flex: 1; }
 .gbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .gbar h1 { margin-right: 2px; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface); }
-.seg button { border: 0; border-left: 1px solid var(--line); background: transparent; padding: 5px 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
-.seg button:first-child { border-left: 0; }
-.seg button[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--s2); }
+.seg button { border: 0; border-radius: 7px; background: transparent; padding: 4px 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+/* sul telefono: periodo, ordine e colonne nel foglio "Vista" (le colonne no: sempre Adatta, due per riga) */
+/* Vista come MR, TR e Posizioni: stesso carattere, stesso margine e alto quanto loro (04/12/2026, richiesta di Marco) */
+.vbtn { display: none; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 12px;
+  font-size: 13px; font-weight: 600; cursor: pointer; align-items: center; gap: 6px; align-self: stretch; }
+.vdot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.shade { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--surface); border-top: 1px solid var(--line);
+  border-radius: 16px 16px 0 0; padding: 8px 16px calc(18px + var(--tg-safe-area-inset-bottom, 0px)); box-shadow: 0 -10px 30px rgba(0,0,0,.35); }
+.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 8px; }
+.sheet .lab { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 12px 0 6px; }
+.sheet .seg { display: flex; }
+.sheet .seg button { flex: 1; padding: 8px 0; }
+.sheet .done { display: block; width: 100%; margin-top: 16px; border: 0; border-radius: 10px; padding: 10px 0; background: var(--accent);
+  color: #fff; font-weight: 600; cursor: pointer; }
+/* 04/12/2026 (richiesta di Marco): Vista al posto di periodo, ordine e colonne quando non ci stanno su una riga (non piu'
+   a una larghezza fissa, che lasciava i comandi su due righe sfasate); se non ci sta neanche cosi', il titolo va sopra.
+   Le classi le mette fitBar() */
+.gbar.compact .seg { display: none; }
+.gbar.compact .vbtn { display: inline-flex; }
+.gbar.stack .grow { flex-basis: 100%; height: 0; }
+.gbar.stack .vbtn { margin-left: auto; }
+/* con il titolo sopra, Vista sta sotto il pulsante dello schermo intero, allineato a destra (04/12/2026, richiesta di Marco):
+   lo spazio per il pulsante serve solo alla riga del titolo */
+body.fsbtn .gbar.stack { padding-right: 0; }
 .grid { display: grid; gap: 8px; margin-top: 8px; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
 .tile:hover, .tile:focus-visible { border-color: var(--accent); outline: none; }
@@ -150,9 +183,21 @@ body.multi .app { max-width: none; }
       <span class="seg" id="g-cols" title="Colonne">
         <button type="button" data-v="0" aria-pressed="true">Adatta</button><button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button>
       </span>
+      <button type="button" class="vbtn" id="g-view">Vista ▾<span class="vdot" id="g-vdot" hidden></span></button>
       <button type="button" class="chip icon" id="gfs" title="Schermo intero" aria-label="Schermo intero" hidden></button>
     </div>
     <div class="grid" id="grid"></div>
+    <div class="shade" id="shade" hidden></div>
+    <div class="sheet" id="sheet" hidden role="dialog" aria-label="Vista">
+      <div class="grab"></div>
+      <div id="s-tf-box"><div class="lab">Livelli di Futureland</div>
+        <span class="seg" id="s-tf"><button type="button" data-v="auto" aria-pressed="true">Auto</button><button type="button" data-v="W" aria-pressed="false">Weekly</button><button type="button" data-v="M" aria-pressed="false">Monthly</button></span></div>
+      <div class="lab">Ordine</div>
+      <span class="seg" id="s-sort"><button type="button" data-v="dash" aria-pressed="true">Dashboard</button><button type="button" data-v="near" aria-pressed="false">Vicini a un livello</button></span>
+      <div id="s-cols-box"><div class="lab">Colonne</div>
+        <span class="seg" id="s-cols"><button type="button" data-v="0" aria-pressed="true">Adatta</button><button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button></span></div>
+      <button type="button" class="done" id="s-done">Fatto</button>
+    </div>
   </div>
   <div id="main" hidden>
     <div class="navbar" id="nav" hidden>
@@ -203,6 +248,12 @@ body.multi .app { max-width: none; }
     try { tg.ready(); tg.expand(); } catch (e) {}
     // il dito sul grafico sposta le candele: niente gesto verso il basso che riduce o chiude la finestra (Bot API 7.7)
     try { if (tg.isVersionAtLeast && tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes(); } catch (e) {}
+    // 04/12/2026 (richiesta di Marco, come BotFather): su telefono e tablet (Android, iOS) lo schermo intero
+    // all'apertura; sul computer la finestra di Telegram (ci si arriva con il pulsante dello schermo intero)
+    try {
+      if (/^(android|ios)$/.test(tg.platform || "") && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0")
+          && typeof tg.requestFullscreen === "function" && !tg.isFullscreen) tg.requestFullscreen();
+    } catch (e) {}
     var setTheme = function () { if (tg.colorScheme) root.setAttribute("data-theme", tg.colorScheme); };
     setTheme();
     try { tg.onEvent("themeChanged", setTheme); } catch (e) {}
@@ -706,6 +757,7 @@ body.multi .app { max-width: none; }
     shown = G.items.slice();
     if (GS.sort === "near") shown.sort(function (a, b) { return nearKey(a) - nearKey(b); });
     $("g-count").textContent = shown.length + " EA";
+    fitBar();
     var grid = $("grid"), W = grid.clientWidth;
     var vh = (inTg && tg.viewportStableHeight) ? tg.viewportStableHeight : window.innerHeight;
     var top = grid.getBoundingClientRect().top + window.scrollY, H = Math.max(200, vh - top - 44);
@@ -737,10 +789,48 @@ body.multi .app { max-width: none; }
   function seg(id, set) {
     $(id).addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b) return;
-      Array.prototype.forEach.call($(id).querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-      set(b.getAttribute("data-v")); drawGrid();
+      set(b.getAttribute("data-v")); syncSegs(); drawGrid();
     });
   }
+  // 04/12/2026: lo stesso valore nella barra (computer, tablet) e nel foglio Vista (telefono); il puntino su Vista
+  // quando periodo o ordine non sono quelli di partenza
+  function syncSegs() {
+    [["g-tf", GS.tf], ["s-tf", GS.tf], ["g-sort", GS.sort], ["s-sort", GS.sort], ["g-cols", String(GS.cols)], ["s-cols", String(GS.cols)]].forEach(function (x) {
+      Array.prototype.forEach.call($(x[0]).querySelectorAll("button"), function (b) {
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-v") === x[1]));
+      });
+    });
+    $("g-vdot").hidden = GS.tf === "auto" && GS.sort === "dash" && GS.cols === 0;
+  }
+  // la barra della griglia su una riga: tutti i comandi se ci stanno, se no Vista; se non basta, il titolo sopra
+  function barOneLine(bar) {
+    var top = null, one = true;
+    Array.prototype.forEach.call(bar.children, function (el) {
+      if (el.hidden || el.classList.contains("grow")) return;
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.position === "absolute") return;
+      if (top === null) top = el.offsetTop; else if (Math.abs(el.offsetTop - top) > 4) one = false;
+    });
+    return one;
+  }
+  function fitBar() {
+    var bar = document.querySelector(".gbar");
+    bar.classList.remove("compact", "stack");
+    if (!barOneLine(bar)) bar.classList.add("compact");
+    if (!barOneLine(bar)) bar.classList.add("stack");
+    // le colonne nel foglio solo dove contano (sotto i 600 pixel la griglia e' sempre Adatta, due per riga)
+    $("s-cols-box").hidden = $("grid").clientWidth < 600;
+  }
+  function sheetOpen() { return !$("sheet").hidden; }
+  function openSheet() {
+    $("sheet").hidden = false; $("shade").hidden = false;
+    if (inTg && tg.BackButton) try { tg.BackButton.show(); } catch (e) {}
+  }
+  function closeSheet() {
+    $("sheet").hidden = true; $("shade").hidden = true;
+    if (inTg && tg.BackButton && $("main").hidden) try { tg.BackButton.hide(); } catch (e) {}
+  }
+  function onBack() { if (sheetOpen()) closeSheet(); else backToGrid(); }
 
   function startGrid(data) {
     G = data;
@@ -749,16 +839,25 @@ body.multi .app { max-width: none; }
     $("stamp").textContent = stampText(data.server_time_s);
     var both = (data.items || []).some(function (it) { return it.order && it.order.indexOf("W") >= 0 && it.order.indexOf("M") >= 0; });
     $("g-tf").hidden = !both;
+    $("s-tf-box").hidden = !both;
     ["MR", "TR", "POS"].forEach(function (k) {
       $("g-" + k).addEventListener("click", function () { GS[k] = !GS[k]; $("g-" + k).setAttribute("aria-pressed", String(GS[k])); drawGrid(); });
     });
     seg("g-tf", function (v) { GS.tf = v; });
     seg("g-sort", function (v) { GS.sort = v; });
     seg("g-cols", function (v) { GS.cols = +v; });
+    seg("s-tf", function (v) { GS.tf = v; });
+    seg("s-sort", function (v) { GS.sort = v; });
+    seg("s-cols", function (v) { GS.cols = +v; });
+    $("g-view").addEventListener("click", openSheet);
+    $("s-done").addEventListener("click", closeSheet);
+    $("shade").addEventListener("click", closeSheet);
     $("back").addEventListener("click", backToGrid);
+    // 04/12/2026 (richiesta di Marco): in Telegram si torna alla griglia con il suo Back, "← Tutti" solo nel browser
+    if (inTg && tg.BackButton) $("back").hidden = true;
     $("prev").addEventListener("click", function () { step(-1); });
     $("next").addEventListener("click", function () { step(1); });
-    if (inTg && tg.BackButton) try { tg.BackButton.onClick(backToGrid); } catch (e) {}
+    if (inTg && tg.BackButton) try { tg.BackButton.onClick(onBack); } catch (e) {}
     var timer = null;
     var redraw = function () { clearTimeout(timer); timer = setTimeout(drawGrid, 120); };
     window.addEventListener("resize", redraw);
@@ -844,7 +943,9 @@ body.multi .app { max-width: none; }
     } else {
       document.addEventListener("fullscreenchange", show);
     }
-    bs.forEach(function (b) { b.hidden = false; });
+    // 04/12/2026 (richiesta di Marco): su telefono e tablet la pagina si apre gia' a schermo intero, il pulsante non serve
+    var mobile = tgFs && /^(android|ios)$/.test(tg.platform || "");
+    if (!mobile) { bs.forEach(function (b) { b.hidden = false; }); document.body.classList.add("fsbtn"); }
     show();
   }
 
