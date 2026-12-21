@@ -91,6 +91,8 @@ body .app { height: calc(100vh - var(--tg-safe-area-inset-top, 0px) - var(--tg-c
 
 .spacer { flex: 1 }
 .next { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow) }
+/* OrionMod (21/12/2026): senza notizie in arrivo il riquadro sparisce (display: flex vinceva su hidden) */
+.next[hidden] { display: none }
 .next .ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--accbg); color: var(--accent) }
 .next small { display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 600 }
 .next b { font-size: 13px }
