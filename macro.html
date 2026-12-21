@@ -423,6 +423,7 @@ table.cbt .r { text-align: right }
 .msg.err { border-color: var(--down); color: var(--down) }
 .empty { padding: 18px 14px; color: var(--muted); font-size: 12.5px }
 .pill.bad { color: var(--down); background: var(--downbg); border-color: transparent }
+.old, .ph .sub.old { color: #d99a2b; font-weight: 600 }   /* OrionMod (21/12/2026): dati di un altro giorno */
 .drv.none { color: var(--muted); font-style: italic }
 .th .ico { background: var(--accbg); color: var(--accent) }
 .wk .t1 { margin-left: 5px }
@@ -712,8 +713,9 @@ table.cbt .r { text-align: right }
     D = d;
     if (d.bot) { $("ver").textContent = "v" + d.bot; $("ver").hidden = false; }   // versione del bot (02/12/2026)
     $("wk").textContent = "Settimana " + dm(d.week[0] + 86400) + " – " + dm(d.week[1] - 86400 * 2);
-    $("stamp").textContent = "dati " + hm(d.made);
-    $("stamp").title = "Calendario letto alle " + (d.cal ? hm(d.cal) : "—") + (d.ai ? " · temi e driver delle " + hm(d.ai) + " (" + (d.ai_by || "AI") + ")" : "") +
+    $("stamp").textContent = "dati " + hm(d.made) + (d.src === "mt5" ? " · MT5" : "");   // OrionMod (21/12/2026): il calendario di riserva
+    $("stamp").title = (d.src === "mt5" ? "Forex Factory non risponde al bot: notizie dal suo file settimanale, dati usciti e tassi dal calendario di MT5. " : "") +
+      "Calendario letto alle " + (d.cal ? hm(d.cal) : "—") + (d.ai ? " · temi e driver delle " + hm(d.ai) + " (" + (d.ai_by || "AI") + ")" : "") +
       " · la pagina si aggiorna da sola ogni 5 minuti";
     renderCcy(); renderToday(); renderWeek(); renderCB(); renderInfo(); renderThemes(); renderVnow(); renderEA(); renderCot(); renderNext(); renderFx();
   }
@@ -752,6 +754,7 @@ table.cbt .r { text-align: right }
       var nx = x.next, mv = "";
       if (nx) mv = '<span class="' + ({ up: "up", down: "dn", hold: "eq" }[nx.exp] || "eq") + '">' + ic(MV[nx.exp] || "i-cal") + "</span>Riunione " + dm(nx.t) + (nx.exp ? " · " + EXP[nx.exp] : "");
       else mv = ic("i-cal") + "Prossima riunione non in calendario";
+      if (x.lost) mv = '<span class="old" title="Il calendario di MT5 non ha l\'esito: il tasso può essere quello di prima">' + ic("i-cal") + " Manca esito " + dm(x.lost) + "</span>";   // OrionMod (21/12/2026)
       var last = x.last ? '<div class="t">' + esc(when(x.last.t)) + '</div><div class="r"><span class="n" title="' + esc(x.last.n) + '">' + esc(x.last.n) + " " + it(x.last.a) +
         '</span><span class="surp ' + (x.last.bw === 1 ? "pos" : x.last.bw === 2 ? "neg" : "flat") + '" title="Previsto">' + (x.last.f ? "prev. " + it(x.last.f) : "—") + "</span></div>"
         : '<div class="t">—</div><div class="r"><span class="n">Nessun dato nelle ultime due settimane</span></div>';
@@ -760,7 +763,7 @@ table.cbt .r { text-align: right }
         '<div class="rate"><span class="v">' + (it(x.rate) || "—") + '</span><span class="cb">' + esc(x.bank) + "</span></div>" +
         '<div class="move" title="Ultima mossa: ' + esc(moveText(x.move)) + '">' + mv + "</div>" +
         '<div class="str" title="Forza del bias: ' + String(x.score).replace(".", ",") + '">' + bars + "</div>" +
-        '<div class="k">' + ic("i-globe") + "Driver</div>" +
+        '<div class="k">' + ic("i-globe") + "Driver" + (aiOld() ? ' <span class="old">del ' + dm(D.ai) + "</span>" : "") + "</div>" +
         '<div class="drv' + (x.driver ? "" : " none") + '">' + (x.driver ? esc(x.driver) : (D.ai_on ? "In attesa del primo riassunto." : "Driver non disponibile: nessuna chiave AI.")) + "</div>" +
         '<div class="last">' + last + "</div></div>";
     }).join("");
@@ -862,14 +865,14 @@ table.cbt .r { text-align: right }
       var meetCol = !nx ? "var(--muted)" : days <= 2 ? "var(--med)" : days <= 7 ? "var(--accent)" : "var(--muted)";
       var cell = 'style="display:inline-flex;align-items:center;gap:6px;color:';
       h += "<tr><td>" + sym(x.c, true) + "<b>" + esc(x.bank) + '</b> <span class="cur" style="color:var(--muted)">' + x.c + "</span></td>" +
-        '<td class="mono"><b>' + (it(x.rate) || "—") + "</b></td>" +
+        '<td class="mono"><b>' + (it(x.rate) || "—") + "</b>" + (x.lost ? ' <span class="old" title="Esito del ' + dm(x.lost) + ' mancante nel calendario di MT5">?</span>' : "") + "</td>" +
         '<td class="mono"><span ' + cell + mvCol + '">' + (x.move ? ic(x.move.bp > 0 ? "i-up" : "i-down") + (x.move.bp > 0 ? "+" : "") + x.move.bp + ' pb<span class="mvd"> · ' + dm(x.move.t) + "</span>" : ic("i-flat") + "—") + "</span></td>" +
         '<td class="mono"><span ' + cell + meetCol + '">' + ic("i-cal") + '<span style="color:var(--fg)">' + (nx ? dm(nx.t) : "—") + "</span>" +
         (nx ? '<span style="color:var(--muted)">· ' + (days ? days + "g" : "oggi") + "</span>" : "") + "</span></td>" +
         "<td><span " + cell + col + '">' + (nx && nx.exp ? ic(MV[nx.exp]) + EXP[nx.exp].replace("atteso ", "") + (nx.f ? ' <span class="mono" style="color:var(--muted)">' + it(nx.f) + "</span>" : "")
           : ic("i-clock") + '<span class="nn" style="color:var(--muted)">non ancora nota</span>') + "</span></td></tr>";
     });
-    $("t-cb").innerHTML = h + '</tbody></table><div class="hint">Tasso e previsione dal calendario di Forex Factory. La previsione di una riunione compare di solito nella settimana prima.</div>';
+    $("t-cb").innerHTML = h + '</tbody></table><div class="hint">Tasso e previsione dal calendario di ' + (D.src === "mt5" ? "MT5" : "Forex Factory") + '. La previsione di una riunione compare di solito nella settimana prima.</div>';
   }
 
   // ---- COT (02/12/2026): large speculators come dato principale, hedge fund nel grafico e come conferma (HF)
@@ -963,7 +966,7 @@ table.cbt .r { text-align: right }
     });
     h += '</tbody></table><div class="info"><h4>Come si calcola</h4><ul>' +
       "<li><b>Tassi</b> (60%): il tasso previsto per la prossima riunione, +1 rialzo e −1 taglio; senza previsione l'ultima mossa (piena entro 90 giorni, metà entro 180).</li>" +
-      "<li><b>Sorprese</b> (40%): i dati ad alto e medio impatto degli ultimi 14 giorni migliori o peggiori delle attese, giudicati da Forex Factory.</li>" +
+      "<li><b>Sorprese</b> (40%): i dati ad alto e medio impatto degli ultimi 14 giorni migliori o peggiori delle attese, giudicati da " + (D.src === "mt5" ? "MT5 (Forex Factory non risponde al bot)" : "Forex Factory") + ".</li>" +
       "<li><b>Punteggio</b>: 0,6 × tassi + 0,4 × sorprese, meno la media delle otto valute (conta il confronto). BUY da +0,25, SELL da −0,25.</li>" +
       "<li>Temi e driver li scrive l'AI dalle notizie di Forex Factory, al massimo ogni 2 ore; il bias non lo decide l'AI.</li></ul></div>";
     $("t-in").innerHTML = h;
@@ -1066,9 +1069,12 @@ table.cbt .r { text-align: right }
     window.open(u, "_blank", "noopener");
   }
 
+  // OrionMod (21/12/2026): temi e driver di un altro giorno portano la data (l'ora sola sembrava di oggi)
+  function aiOld() { return !!D.ai && now() - D.ai > 86400; }
   function renderThemes() {
     var el = $("themes");
-    $("aisub").textContent = D.ai ? "AI · " + hm(D.ai) : "";
+    $("aisub").textContent = !D.ai ? "" : aiOld() ? "fermi al " + dm(D.ai) : "AI · " + hm(D.ai);
+    $("aisub").classList.toggle("old", aiOld());
     if (!D.temi || !D.temi.length) {
       el.innerHTML = '<div class="empty">' + (D.ai_on ? "In attesa del primo riassunto delle notizie." : "Temi non disponibili: serve una chiave AI di Volatility Now (FFVOL_GROQ_KEY o FFVOL_GEMINI_KEY).") + "</div>";
       return;
