@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="it">
+<head>
+<!-- Il grafico di BURDELL (EA 13.95, bot 1.13, servizio BUR26Chart 1.00; 23/12/2026).
+     Indirizzo: burdell.html#g=<gist>&r=<revisione>&f=<file>&k=<chiave>. Il pezzo dopo # non arriva a nessun server.
+     I dati stanno cifrati in un gist segreto: "FL1" + nonce + tag + dati (HMAC-SHA256), lo stesso formato di index.html. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grafico Burdell</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root { --bg:#eef2f5; --surface:#fff; --fg:#15202b; --muted:#5b6977; --line:#d6dee5; --accent:#2b7bc9; --s2:#e4eaf0;
+  --up:#8fa3b3; --down:#4a5a68; --long:#1e8a5c; --short:#c23b3b; --pot:#7c8996; --win:#1e8a5c; --loss:#c23b3b; --on:#dcebf9; --onl:#9cc3ea;
+  --ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --num:"IBM Plex Mono",ui-monospace,Consolas,monospace; }
+:root[data-theme="dark"] { --bg:#0e1621; --surface:#17212b; --fg:#e4ebf2; --muted:#8a9aab; --line:#263444; --accent:#5ea8f2; --s2:#1f2b38;
+  --up:#a9b8c6; --down:#5b6d7f; --long:#3dbb87; --short:#ee6a79; --pot:#93a2b1; --win:#3dbb87; --loss:#ee6a79; --on:#203247; --onl:#2f4a66; color-scheme:dark; }
+* { box-sizing:border-box; } html,body { margin:0; background:var(--bg); color:var(--fg); }
+body { font:14px/1.4 var(--ui); padding:calc(10px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 12px calc(16px + var(--tg-safe-area-inset-bottom,0px)); }
+.app { max-width:900px; margin:0 auto; display:grid; gap:10px; }
+header { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; }
+h1 { font-size:17px; margin:0; } .sub,.muted { color:var(--muted); font-size:12.5px; }
+.row { display:flex; gap:6px; flex-wrap:wrap; }
+button { font:600 12.5px var(--ui); color:var(--muted); background:var(--s2); border:1px solid transparent; border-radius:8px; padding:6px 10px; cursor:pointer; }
+button[aria-pressed=true] { background:var(--on); border-color:var(--onl); color:var(--fg); }
+button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#chart { height:clamp(300px,56vh,600px); background:var(--surface); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:9px 11px; min-width:0; }
+.card h2 { font-size:13px; margin:0 0 6px; display:flex; justify-content:space-between; gap:8px; }
+.cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; }
+.lv { display:grid; grid-template-columns:1fr auto 5.2em; gap:8px; font-size:12.5px; padding:2px 0; }
+.lv b { font-weight:500; } .n { font-family:var(--num); font-size:12px; font-variant-numeric:tabular-nums; text-align:right; }
+.lv.now { border-top:1px dashed var(--accent); border-bottom:1px dashed var(--accent); color:var(--accent); }
+.p { display:grid; grid-template-columns:1fr auto; gap:0 10px; padding:5px 0; border-top:1px solid var(--line); font-size:12.5px; }
+.p:first-of-type { border-top:0; } .p .muted { font-size:11.5px; }
+.win { color:var(--win); } .loss { color:var(--loss); } .long { color:var(--long); } .short { color:var(--short); }
+.p { cursor:pointer; } .p.no { opacity:.38; } .p.si { background:var(--on); margin:0 -6px; padding-left:6px; padding-right:6px; border-radius:6px; }
+.riga { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); display:flex; justify-content:space-between; }
+.err { color:var(--loss); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1 id="title">Grafico Burdell</h1><span class="sub" id="sub">Carico il grafico…</span></header>
+  <div class="row" id="chips"></div>
+  <div id="chart" role="img" aria-label="Candele con i corridoi del contenitore"></div>
+  <div class="cols" id="cards"></div>
+  <div class="cols"><div class="card" id="open"></div><div class="card" id="closed"></div></div>
+  <div class="muted" id="foot"></div>
+</div>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement, $ = function (i) { return document.getElementById(i); };
+  var tema = /[?&]tema=(\w+)/.exec(location.search);
+  root.setAttribute("data-theme", tema ? tema[1] : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  var tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.initData) {                 // dentro Telegram: il suo tema, e il dito sposta le candele invece di chiudere la finestra
+    try { tg.ready(); tg.expand(); } catch (e) {}
+    try { if (tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes(); } catch (e) {}
+    try { if (/^(android|ios)$/.test(tg.platform || "") && tg.isVersionAtLeast("8.0") && !tg.isFullscreen) tg.requestFullscreen(); } catch (e) {}
+    if (tg.colorScheme) root.setAttribute("data-theme", tg.colorScheme);
+  }
+  function esc(s) { return String(s).replace(/Meta'/g, "Metà").replace(/meta'/g, "metà").replace(/ e' /g, " è ").replace(/\d{4}\.(\d\d)\.(\d\d)/g, "$2/$1").replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function tok(n) { return getComputedStyle(root).getPropertyValue(n).trim(); }
+  function it(x, d) { return Number(x).toLocaleString("it-IT", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  function eu(x) { return (x > 0 ? "+" : "") + it(x, 2) + " " + (valuta === "EUR" ? "€" : valuta); }
+  var valuta = "EUR";
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
+  function dt(t) { var d = new Date(t * 1000); return p2(d.getUTCDate()) + "/" + p2(d.getUTCMonth() + 1) + " " + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()); }
+  function b64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function b64url(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return b64(s); }
+  function utf8(s) { return new TextEncoder().encode(s); }
+  async function hkey(raw) { return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]); }
+  async function hsign(key, data) { return new Uint8Array(await crypto.subtle.sign("HMAC", key, data)); }
+
+  async function decrypt(blob, k) {
+    var raw = b64(blob.trim());
+    if (raw[0] !== 70 || raw[1] !== 76 || raw[2] !== 49) throw new Error("formato dei dati sconosciuto");
+    var nonce = raw.slice(3, 19), tag = raw.slice(19, 51), ct = raw.slice(51);
+    var key = await hkey(b64url(k));
+    var ke = await hkey(await hsign(key, utf8("enc"))), km = await hkey(await hsign(key, utf8("mac")));
+    var mac = new Uint8Array(nonce.length + ct.length); mac.set(nonce); mac.set(ct, nonce.length);
+    if (!(await crypto.subtle.verify("HMAC", km, tag, mac))) throw new Error("chiave sbagliata o dati alterati");
+    var n = Math.ceil(ct.length / 32), jobs = [];
+    for (var i = 0; i < n; i++) {
+      var c = new Uint8Array(20); c.set(nonce); new DataView(c.buffer).setUint32(16, i, false);
+      jobs.push(hsign(ke, c));
+    }
+    var ks = await Promise.all(jobs), out = new Uint8Array(ct.length);
+    for (var j = 0; j < ct.length; j++) out[j] = ct[j] ^ ks[j >> 5][j & 31];
+    var txt = await new Response(new Blob([out]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
+    return JSON.parse(txt);
+  }
+
+  function pezzi() { var o = {}; location.hash.replace(/^#/, "").split("&").forEach(function (p) { var i = p.indexOf("="); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
+  async function carica() {
+    var p = pezzi();
+    if (!(p.g && p.r && p.k)) throw new Error("manca l'indirizzo dei dati: aprilo dal pulsante Grafico del bot");
+    var r = await fetch("https://api.github.com/gists/" + encodeURIComponent(p.g) + "/" + encodeURIComponent(p.r), { headers: { Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw new Error(r.status === 404 ? "i dati non ci sono più su GitHub: chiedine uno nuovo al bot" : r.status === 403 || r.status === 429 ? "GitHub ha ricevuto troppe richieste: riprova fra qualche minuto" : "GitHub ha risposto " + r.status);
+    var j = await r.json(), f = j.files[p.f || Object.keys(j.files)[0]];
+    if (!f) throw new Error("i dati del grafico non ci sono");
+    return decrypt(f.truncated ? await (await fetch(f.raw_url)).text() : f.content, p.k);
+  }
+  function errore(e) { $("sub").textContent = "Grafico non disponibile: " + (e && e.message ? e.message : e); $("sub").className = "err"; $("chart").style.display = "none"; }
+
+  function avvia(D) {
+  if (D.kind !== "burdell" || !D.candles || !D.candles.length || !D.corridors.length) throw new Error("dati del grafico vuoti");
+  valuta = D.cur || "EUR";
+  var last = D.candles[D.candles.length - 1][4], on = {}, sel = 0, pos = true;
+  D.corridors.forEach(function (c) { on[c.id] = true; });
+  var ruolo = { padre: "padre del contenitore", solo: "corridoio in corso", anello: "nel contenitore", contro: "contro-corridoio", prima: "anello precedente" + (D.cont ? ", fuori dal contenitore" : ""), fuori: D.cont ? "fuori dal contenitore" : "ancora valido" };
+  function col(c) { return c.state === "potenziale" ? tok("--pot") : tok(c.dir > 0 ? "--long" : "--short"); }
+  function verso(d) { return '<span class="' + (d > 0 ? "long" : "short") + '">' + (d > 0 ? "Buy" : "Sell") + "</span>"; }
+
+  $("title").textContent = D.sym + " " + D.tf + " · Burdell";
+  $("sub").textContent = (D.cont ? "contenitore " + D.cont.id + (D.cont.open ? ", aperto dal Turn di #" + D.cont.father + " il " + dt(D.cont.t) : ", chiuso") : !D.corridors.some(function (c) { return c.role !== "prima" && c.state !== "morto"; }) ? "nessun corridoio valido adesso, questo è il più recente" : "nessun contenitore: il Turn non è ancora stato toccato") + " · prezzo " + it(last, D.digits);
+
+  var ch = LightweightCharts.createChart($("chart"), { autoSize: true, timeScale: { timeVisible: true, rightOffset: 9, borderColor: tok("--line") },
+    rightPriceScale: { borderColor: tok("--line"), scaleMargins: { top: .06, bottom: .06 } }, crosshair: { mode: 0 },
+    localization: { locale: "it-IT", timeFormatter: dt, priceFormatter: function (p) { return it(p, D.digits); } },
+    layout: { background: { type: "solid", color: tok("--surface") }, textColor: tok("--muted"), fontFamily: tok("--num"), fontSize: 11 },
+    grid: { vertLines: { visible: false }, horzLines: { visible: false } } });
+  var s = ch.addCandlestickSeries({ upColor: tok("--up"), downColor: tok("--down"), wickUpColor: tok("--up"), wickDownColor: tok("--down"), borderVisible: false,
+    priceFormat: { type: "price", precision: D.digits, minMove: D.point }, priceLineColor: tok("--accent"),
+    autoscaleInfoProvider: function (o) {           // il corridoio scelto sta sempre tutto nella finestra
+      var r = o(), c = D.corridors.filter(function (x) { return x.id === sel && on[x.id]; })[0];
+      if (r && c) { r.priceRange.minValue = Math.min(r.priceRange.minValue, c.sl, c.tp); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, c.sl, c.tp); }
+      return r; } });
+  s.setData(D.candles.map(function (c) { return { time: c[0], open: c[1], high: c[2], low: c[3], close: c[4] }; }));
+  function barra(t) { var b = D.candles[0][0]; for (var i = 0; i < D.candles.length && D.candles[i][0] <= t; i++) b = D.candles[i][0]; return b; }
+
+  // i corridoi e le operazioni: una primitiva sola, disegnata nel tempo in cui vivono
+  var prim = { attached: function (p) { this.up = p.requestUpdate; }, updateAllViews: function () {},
+    paneViews: function () { return [{ zOrder: function () { return "top"; }, renderer: function () { return { draw: draw }; } }]; } };
+  function draw(tg) {
+    tg.useMediaCoordinateSpace(function (sc) {
+      var x = sc.context, W = sc.mediaSize.width, ts = ch.timeScale(), Y = function (p) { return s.priceToCoordinate(p); };
+      var X = function (t) { var v = ts.timeToCoordinate(barra(t)); return v === null ? (t < ts.getVisibleRange().from ? -20 : W) : v; };
+      var alone = tok("--surface");
+      function testo(t, px, py, c, al, peso) { x.font = (peso || 500) + " 10.5px " + tok("--num"); x.textAlign = al; x.lineJoin = "round"; x.strokeStyle = alone; x.lineWidth = 3; x.strokeText(t, px, py); x.fillStyle = c; x.fillText(t, px, py); }
+      x.textBaseline = "bottom";
+      D.corridors.forEach(function (c) {
+        if (c.role === "prima" && c.id !== sel) return;          // il precedente solo se lo si sceglie
+        var a = Math.max(X(c.t0), 0), b = c.end ? X(c.end) : W, k = col(c), forte = c.id === sel, spento = sel && !forte;
+        x.globalAlpha = forte ? .16 : (spento ? .05 : .1); x.fillStyle = k;
+        x.fillRect(a, Math.min(Y(c.start), Y(c.stop)), b - a, Math.abs(Y(c.start) - Y(c.stop)));
+        [["Target", c.tp, 0], ["Turn", c.turn, 0], ["Threshold", c.thr, 1], ["Start", c.start, 0], ["Stop Line", c.stop, 0], ["Stop Loss", c.sl, 1]].forEach(function (l) {
+          if (!forte && (l[0] === "Threshold" || l[0] === "Stop Loss")) return;
+          var y = Y(l[1]); if (y === null) return;
+          x.globalAlpha = forte ? 1 : (spento ? .3 : .6); x.strokeStyle = k; x.lineWidth = forte && (l[0] === "Start" || l[0] === "Stop Line") ? 2 : 1; x.setLineDash(l[2] ? [5, 4] : []);
+          x.beginPath(); x.moveTo(a, y); x.lineTo(b, y); x.stroke(); x.setLineDash([]);
+          if (forte && l[0] !== "Stop Loss") testo(l[0] + " " + it(l[1], D.digits), c.end ? b + 5 : b - 5, y - 2, k, c.end ? "left" : "right");
+        });
+        x.globalAlpha = spento ? .5 : 1;
+        var yt = Y(c.turn), fuoriScala = yt === null || yt < 14 || yt > sc.mediaSize.height - 4, stretto = a > W * .6;                      // nato da poco: il numero sta a sinistra, fuori dalle linee
+        testo("#" + c.id, stretto ? a - 4 : a + 4, stretto ? (Y(c.start) + Y(c.stop)) / 2 + 6 : (forte || fuoriScala ? (Y(c.start) + Y(c.stop)) / 2 + 6 : Y(c.turn) - 2), k, stretto ? "right" : "left", 700);
+      });
+      if (!pos) return;
+      var nomi = [];
+      D.closed.concat(D.open).sort(function (a, b) { return (a.id === sel) - (b.id === sel); }).forEach(function (p) {
+        if (prima(p.id) && p.id !== sel) return;
+        var mio = !sel || p.id === sel; x.globalAlpha = mio ? 1 : .16;
+        var x0 = X(p.t), y0 = Y(p.px), fine = p.tout, x1 = fine ? X(p.tout) : X(D.now), y1 = Y(fine ? p.pxout : last);
+        var v = fine ? p.net : p.float, k = Math.abs(v) < 5 ? tok("--muted") : tok(v > 0 ? "--win" : "--loss");
+        x.strokeStyle = k; x.lineWidth = sel && mio ? 3 : 2; x.setLineDash(fine ? [] : [2, 3]);
+        x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); x.setLineDash([]);
+        x.fillStyle = tok("--surface"); x.lineWidth = 2; x.beginPath(); x.arc(x1, y1, 3.5, 0, 7); x.fill(); x.stroke();
+        x.fillStyle = k; x.beginPath(); var d = p.dir > 0 ? 1 : -1;         // triangolo: verso dell'operazione
+        x.moveTo(x0, y0 - 6 * d); x.lineTo(x0 - 5, y0 + 4 * d); x.lineTo(x0 + 5, y0 + 4 * d); x.fill();
+        if (sel && mio) nomi.push({ t: p.leg, x: x0, y: y0 + (p.dir > 0 ? 19 : -8), k: k });
+      });
+      x.globalAlpha = 1; nomi.sort(function (a, b) { return a.y - b.y; });       // i nomi delle operazioni scelte, senza sovrapporsi
+      nomi.forEach(function (n, i) { if (i && n.y - nomi[i - 1].y < 12 && Math.abs(n.x - nomi[i - 1].x) < 80) n.y = nomi[i - 1].y + 12;
+        x.font = "600 10.5px " + tok("--num"); var dx = n.x - 11 > x.measureText(n.t).width ? -7 : 7; testo(n.t, n.x + dx, n.y, n.k, dx < 0 ? "right" : "left", 600); });
+    });
+  }
+  s.attachPrimitive(prim);
+  function prima(id) { return D.corridors.some(function (c) { return c.id === id && c.role === "prima"; }); }
+  function scegli(id) { var era = prima(sel); sel = sel === id ? 0 : id; tutto(); if (era || prima(sel)) vista(); }
+
+  function rid() { s.applyOptions({}); if (prim.up) prim.up(); ch.priceScale("right").applyOptions({ autoScale: true }); }
+  function chip(t, giu, f) { var b = document.createElement("button"); b.type = "button"; b.textContent = t; b.setAttribute("aria-pressed", giu); b.onclick = f; $("chips").appendChild(b); }
+  function pulsanti() {
+    $("chips").textContent = "";
+    chip("Tutti", !sel, function () { if (sel) scegli(sel); });
+    D.corridors.forEach(function (c) { chip("#" + c.id + (c.dir > 0 ? " Long" : " Short"), sel === c.id, function () { scegli(c.id); }); });
+    chip("Operazioni", pos, function () { pos = !pos; tutto(); });
+    chip("Adatta", false, function () { vista(); rid(); });
+  }
+  function schede() {
+    $("cards").innerHTML = D.corridors.filter(function (c) { return c.id === sel; }).map(function (c) {
+      var ch = D.closed.filter(function (p) { return p.id === sel; }), ap = D.open.filter(function (p) { return p.id === sel; });
+      var l = [["Target", c.tp], ["Turn", c.turn], ["Threshold (ingresso)", c.thr], ["Start Line", c.start], ["Stop Line", c.stop], ["Stop Loss", c.sl], ["Prezzo adesso", last, 1]].sort(function (a, b) { return b[1] - a[1]; });
+      return '<div class="card"><h2><span>#' + c.id + " " + (c.dir > 0 ? "Long" : "Short") + " · " + ruolo[c.role] + (c.parent ? " di #" + c.parent : "") + '</span><span class="muted">' + c.state + '</span></h2><div class="muted">' +
+        esc(c.phase) + " · nato " + dt(c.ip) + (c.cons ? ", consolidato " + dt(c.cons) : "") + "</div>" + l.map(function (r) {
+          return '<div class="lv' + (r[2] ? " now" : "") + '"><b>' + r[0] + '</b><span class="n">' + it(r[1], D.digits) + '</span><span class="n muted">' + (r[2] ? "" : (r[1] > last ? "+" : "") + it((r[1] - last) / D.point, 0) + " pt") + "</span></div>"; }).join("") +
+        '<div class="riga"><span>Operazioni sue: ' + ch.length + " chiuse, " + ap.length + (ap.length === 1 ? " aperta" : " aperte") + '</span><span class="n ' + cl(somma(ch, "net") + somma(ap, "float")) + '">' + eu(somma(ch, "net") + somma(ap, "float")) + "</span></div>" +
+        nota(c) + "</div>"; }).join("");
+  }
+  function nota(c) {                       // da dove viene un anticipatore: il sospeso nasce prima che il corridoio si consolidi
+    var a = D.closed.concat(D.open).filter(function (p) { return p.id === c.id && /sospeso|reverse/.test(p.leg); }), q = D.corridors.filter(function (x) { return x.role === "prima"; })[0];
+    return a.length && q ? '<div class="muted">L\'anticipatore è di quando #' + c.id + " era ancora sospeso dentro #" + q.id + ", prima di consolidarsi. Tocca #" + q.id + " per vederlo.</div>" : "";
+  }
+  function somma(a, k) { return a.reduce(function (t, p) { return t + p[k]; }, 0); }
+  function cl(v) { return Math.abs(v) < 5 ? "" : (v > 0 ? "win" : "loss"); }
+  function op() {
+    var ape = D.open.filter(vis), chi = D.closed.filter(vis);
+    function vis(p) { return !prima(p.id) || p.id === sel; }
+    function riga(p) { return '<div class="p' + (sel ? (p.id === sel ? " si" : " no") : "") + '" data-id="' + p.id + '">'; }
+    function dentro(p) { return !prima(p.id); }
+    var so = somma(D.open.filter(dentro), "float"), sc = somma(D.closed.filter(dentro), "net");
+    $("open").innerHTML = "<h2><span>Aperte (" + D.open.filter(dentro).length + ')</span><span class="n ' + cl(so) + '">' + eu(so) + "</span></h2>" + (ape.map(function (p) {
+      return riga(p) + "<span>" + (p.id ? "#" + p.id + " " : "") + esc(p.leg) + " " + verso(p.dir) + " " + it(p.lot, 2) + '</span><span class="n ' + cl(p.float) + '">' + eu(p.float) + '</span><span class="muted">' + it(p.px, D.digits) + " · stop " + it(p.sl, D.digits) + " · target " + it(p.tp, D.digits) + '</span><span class="muted n">' + dt(p.t) + "</span></div>"; }).join("") || '<div class="muted">nessuna</div>');
+    $("closed").innerHTML = "<h2><span>" + (D.cont ? "Chiuse nel contenitore" : "Chiuse") + " (" + D.closed.filter(dentro).length + ')</span><span class="n ' + cl(sc) + '">' + eu(sc) + "</span></h2>" + (chi.sort(function (a, b) { return b.tout - a.tout; }).map(function (p) {
+      return riga(p) + "<span>" + (p.id ? "#" + p.id + " " : "") + esc(p.leg) + " " + verso(p.dir) + " " + it(p.lot, 2) + '</span><span class="n ' + cl(p.net) + '">' + eu(p.net) + '</span><span class="muted">' + it(p.px, D.digits) + " → " + it(p.pxout, D.digits) + " · " + esc(p.why) + '</span><span class="muted n">' + dt(p.tout) + "</span></div>"; }).join("") || '<div class="muted">nessuna</div>');
+  }
+  ["open", "closed"].forEach(function (i) { $(i).onclick = function (e) { var r = e.target.closest(".p"); if (r && +r.dataset.id) scegli(+r.dataset.id); }; });
+  function tutto() { pulsanti(); schede(); op(); rid(); }
+  // dall'inizio del primo corridoio, con un quarto di spazio a destra per i nomi dei livelli
+  function vista() {
+    var t0 = Math.min.apply(null, D.corridors.filter(function (c) { return c.role !== "prima" || c.id === sel; }).map(function (c) { return c.t0; })), n = D.candles.length, i = 0;
+    while (i < n - 1 && D.candles[i][0] < t0) i++;
+    i = Math.max(0, i - 6); ch.timeScale().setVisibleLogicalRange({ from: i, to: n + (n - i) * .32 });
+  }
+  tutto(); vista();
+  var vecchia = D.foto && D.now - D.foto > 900;
+  $("foot").textContent = (vecchia ? "Attenzione: l'EA ha scritto i corridoi alle " + dt(D.foto) + ", potrebbe essere fermo. " : "") + "Fotografia delle " + dt(D.now) + ", ora del server. Il flottante comprende lo swap, le chiuse anche le commissioni. Triangolo = ingresso, cerchio = uscita, puntinata = ancora aperta. Tocca un corridoio, o una sua operazione, per vedere solo quello; di nuovo, o Tutti, per tornare.";
+  if (vecchia) $("foot").className = "err";
+  }
+
+  window.addEventListener("hashchange", function () { location.reload(); });
+  if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") errore("questo browser non sa decifrare i dati, aggiorna Telegram o il browser");
+  else carica().then(avvia).catch(errore);
+})();
+</script>
+</body>
+</html>
