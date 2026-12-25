@@ -103,8 +103,8 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
     <div class="tiles" id="tiles"></div>
     <div class="notice" id="notice" hidden></div>
     <div class="card">
-      <div class="sec">Analisi avanzata <button id="kpi_t">nascondi</button></div>
-      <div class="kpis" id="kpis"></div>
+      <div class="sec">Analisi avanzata <button id="kpi_t">mostra</button></div>
+      <div class="kpis" id="kpis" hidden></div>
     </div>
     <div class="card">
       <div class="sec">Utile cumulato <span class="sub" id="curve_l"></span></div>
@@ -505,7 +505,7 @@ if (typeof module !== "undefined") module.exports = AZ;
   }
 
   // ------------------------------------------------------------ stato e filtri
-  var D, acc, Q, capUser = {}, showKpi = true;
+  var D, acc, Q, capUser = {}, showKpi = false;   // chiusa all'apertura: si apre con mostra
   function iso(d) { return d ? d.replace(/\./g, "-") : ""; }
   function dotted(d) { return d ? d.replace(/-/g, ".") : ""; }
   function accLabel(a) { return (a.description ? a.description + " · " : "") + a.login + (a.server ? ", " + a.server : ""); }
