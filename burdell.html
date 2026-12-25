@@ -135,7 +135,7 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
       var thr = P.bThr * r * P.molt, mo = P.bMin * r * P.molt; if (P.fl) { thr = Math.max(thr, P.mThr * P.molt); mo = Math.max(mo, P.mMin * P.molt); }
       var adr2 = v[i] * P.div * P.fac / D.point, mx = P.maxM > 0 ? P.maxM : adr2, me = null, u = ue ? e[ue - 1] : null;
       if (P.ec && u && ecV[u[0]] && !(P.ecDa > 0 && t[i] < P.ecDa) && !(P.quota <= 0 && P.soglia > 0 && adr2 < P.soglia)) me = P.quota > 0 ? Math.min(ecV[u[0]], P.quota * adr2) : ecV[u[0]];
-      R.push({ t: t[i], adr: v[i], med: m, r: r, thr: thr, mo: mo, me: me, min: Math.max(mo, me || 0), max: mx, eur: u && u[1], chf: u && u[2] });
+      R.push({ t: t[i], adr: v[i], med: m, r: r, thr: thr, mo: mo, me: me, min: Math.max(mo, me || 0), ml: me === null ? null : ecV[u[0]], tetto: me !== null && me < ecV[u[0]], max: mx, eur: u && u[1], chf: u && u[2] });
     }
     // se l'ADR restasse a x: la distanza fra n giorni di mercato
     function fra(x, n) {
@@ -158,16 +158,21 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
     h += "</div>";
     app.style.gridTemplateColumns = "minmax(0,1fr)"; app.innerHTML = h;
     var L = [];
-    function pannello(titolo, sotto, serie, dec, rif) {
+    function pannello(titolo, sotto, serie, dec, rif, tetto) {      // tetto: la media senza tetto, tratteggiata, e i giorni in cui il tetto la taglia
       var c = document.createElement("div"); c.className = "card"; c.innerHTML = "<h2>" + titolo + '</h2><div class="muted">' + sotto + '</div><div class="leg"></div><div class="vc" role="img" aria-label="' + titolo + '"></div>'; app.appendChild(c);
       var ch = LightweightCharts.createChart(c.querySelector(".vc"), { autoSize: true, layout: { background: { type: "solid", color: tok("--surface") }, textColor: tok("--muted"), fontFamily: tok("--num"), fontSize: 11 },
         grid: { vertLines: { visible: false }, horzLines: { color: tok("--line") } }, rightPriceScale: { borderVisible: false, scaleMargins: { top: .08, bottom: .06 } }, timeScale: { borderColor: tok("--line"), rightOffset: 2, minBarSpacing: .1 },
         crosshair: { mode: 0, horzLine: { visible: false, labelVisible: false } }, handleScroll: { vertTouchDrag: false }, localization: { locale: "it-IT", priceFormatter: function (x) { return it(x, dec); }, timeFormatter: g } });
+      if (tetto) {
+        var fa = ch.addAreaSeries({ priceScaleId: "fascia", lineType: 1, lineColor: "rgba(0,0,0,0)", topColor: tok("--s-b") + "26", bottomColor: tok("--s-b") + "26", crosshairMarkerVisible: false, autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 1 } }; }, priceLineVisible: false, lastValueVisible: false }); fa.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 } });
+        fa.setData(R.map(function (x) { return { time: x.t, value: x.tetto ? 1 : 0 }; }));
+        ch.addLineSeries({ color: tok("--s-b"), lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }).setData(R.filter(function (x) { return x.ml !== null; }).map(function (x) { return { time: x.t, value: x.ml }; }));
+      }
       var col = [tok("--accent"), tok("--s-b")], ss = serie.map(function (s, i) {
         var l = ch.addLineSeries({ color: col[i], lineWidth: 2, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: "price", precision: dec, minMove: dec ? .1 : 1 } });
         l.setData(R.filter(function (x) { return x[s[1]] !== null && x[s[1]] !== undefined; }).map(function (x) { return { time: x.t, value: x[s[1]] }; })); return l; });
       if (rif) ss[0].createPriceLine({ price: rif, color: tok("--muted"), lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
-      function leg(x) { c.querySelector(".leg").innerHTML = "<span>" + g(x.t) + "</span>" + serie.map(function (s, i) { return '<span><i style="border-color:' + col[i] + '"></i>' + s[0] + " <b>" + (x[s[1]] === null || x[s[1]] === undefined ? "–" : it(x[s[1]], dec)) + "</b></span>"; }).join("") + (rif ? '<span class="muted">- - ' + it(rif, dec) + "</span>" : ""); }
+      function leg(x) { c.querySelector(".leg").innerHTML = "<span>" + g(x.t) + "</span>" + serie.map(function (s, i) { return '<span><i style="border-color:' + col[i] + '"></i>' + s[0] + " <b>" + (x[s[1]] === null || x[s[1]] === undefined ? "–" : it(x[s[1]], dec)) + "</b></span>"; }).join("") + (rif ? '<span class="muted">- - ' + it(rif, dec) + "</span>" : "") + (tetto && x.ml !== null ? '<span><i style="border-top:1px dashed ' + col[1] + '"></i>Senza tetto <b>' + it(x.ml, dec) + '</b></span><span class="muted">Decide ' + (x.mo >= x.me ? serie[0][0].replace(/^Da/, "da").replace("dall'oro", "l'oro").replace("dal simbolo", "il simbolo") : x.tetto ? "il tetto" : "EUR e CHF") + "</span>" : ""); }
       leg(u); ch.subscribeCrosshairMove(function (m) { var x = m.time && R.filter(function (y) { return y.t === m.time; })[0]; leg(x || u); });
       L.push(ch);
     }
@@ -175,7 +180,7 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
     pannello("Distanza Start → Threshold", "In punti. Segue la media qui sopra" + (P.fl ? "; il tratteggio è il minimo, sotto non scende" : "") + ".", [["Distanza", "thr"]], 0, P.fl ? P.mThr * P.molt : 0);
     if (hoEc) {
       pannello("Volatilità di EUR/USD e USD/CHF", "In pip. Non tocca la Threshold: serve solo al corridoio minimo.", [["EUR/USD", "eur"], ["USD/CHF", "chf"]], 1, 0);
-      pannello("Corridoio minimo, i due valori", "In punti: vale sempre il più alto.", [[/^XAU/.test(D.sym) ? "Dall'oro" : "Dal simbolo", "mo"], ["Da EUR e CHF", "me"]], 0, 0);
+      pannello("Corridoio minimo, i due valori", "In punti: vale sempre il più alto." + (P.quota > 0 ? " La media di EUR e CHF non può superare il " + it(P.quota * 100, 0) + "% del corridoio massimo: dove lo sfondo è colorato il tetto la taglia, e la linea piena segue la volatilità " + nome + ". Tratteggiata, la media senza tetto." : ""), [[/^XAU/.test(D.sym) ? "Dall'oro" : "Dal simbolo", "mo"], ["Da EUR e CHF", "me"]], 0, 0, P.quota > 0);
     } else pannello("Corridoio minimo", P.ec ? "In punti. EURUSD e USDCHF non hanno risposto: qui manca il loro valore." : "In punti. Il minimo da EUR e CHF è spento nel menu.", [["Minimo", "mo"]], 0, 0);
     var sale = C.escono < u.adr, c = document.createElement("div"); c.className = "card";
     c.innerHTML = "<h2>Come si calcola, coi numeri di oggi</h2>" + (P.ada ? [["Media di " + P.W + " giorni", it(u.med, 1)], ["diviso il riferimento " + it(P.ref, 2), "× " + it(u.r, 3)], ["Threshold: " + pt(P.bThr * P.molt) + " × " + it(u.r, 3), pt(u.thr)], ["Minimo: " + pt(P.bMin * P.molt) + " × " + it(u.r, 3), pt(u.mo)]].concat(hoEc && u.me ? [["Minimo da EUR e CHF", pt(u.me)]] : []).concat([[P.maxM > 0 ? "Massimo, scritto nel menu" : "Massimo: dall'ADR di oggi, non dalla media", pt(u.max)]]).map(function (x) { return '<div class="lv" style="grid-template-columns:1fr auto"><b>' + x[0] + '</b><span class="n">' + x[1] + "</span></div>"; }).join("") : '<div class="muted">I parametri adattivi sono spenti nel menu: le distanze non seguono la volatilità.</div>');
