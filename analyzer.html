@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>FL444 Analyzer</title>
+<!--
+  OrionMod (25/12/2026, richiesta di Oriano): l'Analyzer di FL444 Quant sul telefono, aperto dal bot di Telegram.
+  Il bot (src/fl444_orion_analyzer.py) tiene un archivio dei conti come quello di Quant, aggiornato dal Worker di
+  Cloudflare e dai servizi FL444Analyzer delle MT5, e lo carica cifrato in un gist segreto. Questa pagina lo scarica,
+  lo decifra con la chiave che sta nel frammento dell'indirizzo (dopo #, non arriva a nessun server) e fa i conti con le
+  formule dell'Analyzer di Quant (fl444_quant/analyzer.py, kpi.py, quant.py, analyzer_equity.balance_leverage), rifatte
+  qui sotto fra CORE-INIZIO e CORE-FINE. tools/prova_orionmod_analyzer_app.py le confronta con quelle di Quant sugli
+  archivi veri: ogni numero deve tornare.
+  Frammento: g = gist, r = revisione, f = file, k = chiave (32 byte, base64url). Prova: #u=<file .json in chiaro>.
+  Fuori, rispetto all'Analyzer di Quant: il DD con le posizioni aperte (servono le barre M1), il Controllo, i Dettagli.
+-->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root {
+  --bg: #eef2f5; --surface: #ffffff; --fg: #15202b; --muted: #5b6977; --line: #d6dee5; --accent: #2b7bc9;
+  --up: #1e9a68; --down: #cf4556; --warn: #b7791f; --good-bg: #e3f3eb; --bad-bg: #f8e3e6; --curve: #b8925a;
+  --err: #b42318; --s2: #e4eaf0;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1621; --surface: #17212b; --fg: #e4ebf2; --muted: #8a9aab; --line: #263444; --accent: #5ea8f2;
+  --up: #3dbb87; --down: #ee6a79; --warn: #e2b63a; --good-bg: #1d3a2f; --bad-bg: #3d2228; --curve: #d2ad74;
+  --err: #f2545b; --s2: #1f2b38; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1621; --surface: #17212b; --fg: #e4ebf2; --muted: #8a9aab; --line: #263444; --accent: #5ea8f2;
+  --up: #3dbb87; --down: #ee6a79; --warn: #e2b63a; --good-bg: #1d3a2f; --bad-bg: #3d2228; --curve: #d2ad74;
+  --err: #f2545b; --s2: #1f2b38; color-scheme: dark }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font-family: var(--font-ui); font-size: 15px; line-height: 1.4;
+  padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+  padding-top: calc(12px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+  padding-bottom: calc(20px + var(--tg-safe-area-inset-bottom, 0px)); }
+.app { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.sub { color: var(--muted); font-size: 13px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filters label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.filters .wide { grid-column: 1 / -1; }
+select, input { font: inherit; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 7px; padding: 6px 8px; width: 100%; min-width: 0; }
+.check { flex-direction: row !important; align-items: center; gap: 8px !important; font-size: 14px !important; color: var(--fg) !important; }
+.check input { width: auto; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@media (min-width: 640px) { .tiles { grid-template-columns: repeat(4, 1fr); } .filters { grid-template-columns: repeat(4, 1fr); } }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.tile .t { font-size: 12px; color: var(--muted); }
+.tile .v { font-family: var(--font-num); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .s { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+@media (min-width: 640px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
+.kpi { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--surface); }
+.kpi .t { font-size: 11.5px; color: var(--muted); }
+.kpi .v { font-family: var(--font-num); font-size: 15px; font-weight: 600; }
+.kpi.good { background: var(--good-bg); } .kpi.bad { background: var(--bad-bg); }
+.pos { color: var(--up); } .neg { color: var(--down); } .warn { color: var(--warn); }
+.sec { font-size: 14px; font-weight: 600; margin: 2px 0 6px; display: flex; justify-content: space-between; align-items: baseline; }
+.sec button { font: inherit; font-size: 12px; background: none; border: 0; color: var(--accent); padding: 0; cursor: pointer; }
+.chartwrap { position: relative; }
+canvas { width: 100%; height: 260px; display: block; touch-action: pan-y; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+  padding: 4px 7px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: right; color: var(--muted); font-weight: 500; font-size: 12px; padding: 4px 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { text-align: right; padding: 4px 5px; border-bottom: 1px solid var(--line); font-family: var(--font-num); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; font-family: var(--font-ui); }
+.scroll { overflow-x: auto; }
+.notice { font-size: 12.5px; color: var(--warn); }
+.msg { padding: 14px; text-align: center; color: var(--muted); }
+.msg.err { color: var(--err); }
+.foot { font-size: 12px; color: var(--muted); text-align: center; }
+details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.help { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="msg" class="msg">Carico i dati dei conti…</div>
+  <div id="main" hidden>
+    <div class="card">
+      <h1>Analyzer</h1>
+      <div class="sub" id="span"></div>
+    </div>
+    <div class="card filters">
+      <label class="wide">Conto<select id="acc"></select></label>
+      <label>Periodo<select id="period"></select></label>
+      <label>Mostra<select id="view"></select></label>
+      <label id="l_d0" hidden>Dal<input id="d0" type="date"></label>
+      <label id="l_d1" hidden>Al<input id="d1" type="date"></label>
+      <label>Capitale iniziale<input id="cap" type="number" step="100" min="0" inputmode="decimal"></label>
+      <label class="check"><input id="fl444" type="checkbox"> Solo FL444</label>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="notice" id="notice" hidden></div>
+    <div class="card">
+      <div class="sec">Analisi avanzata <button id="kpi_t">nascondi</button></div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="card">
+      <div class="sec">Utile cumulato <span class="sub" id="curve_l"></span></div>
+      <div class="chartwrap"><canvas id="cv"></canvas><div class="tip" id="tip" hidden></div></div>
+      <div class="sub" style="text-align:center">operazioni, in ordine di chiusura</div>
+    </div>
+    <div class="card"><div class="sec">Voci</div><div class="scroll"><table id="tpair"></table></div></div>
+    <div class="card"><div class="sec">Mesi</div><div class="scroll"><table id="tmonth"></table></div></div>
+    <div class="card"><details><summary>Che cosa manca rispetto a Quant</summary>
+      <div class="help">Il DD con le posizioni aperte (Quant lo stima dalle barre M1, solo per i conti IC Markets), la spia e la
+      finestra del Controllo (le soglie stanno nel portafoglio salvato sul PC), i Dettagli e il Rapporto. I conti sono quelli
+      dell'Analyzer di Quant, con le stesse formule; l'archivio e' quello del bot, che chiede i deal ai servizi FL444Analyzer
+      ogni 15 minuti: le operazioni di prima che il servizio fosse installato qui non ci sono.</div></details></div>
+    <div class="foot" id="foot"></div>
+  </div>
+</div>
+<script id="core">
+/*CORE-INIZIO*/
+var AZ = (function () {
+  "use strict";
+  // ------------------------------------------------------------ aiuti (analyzer.py, kpi.py, quant.py, fmt.py)
+  function amount(d) { return d.commission + d.fee + d.swap + d.profit; }
+  function net(p) { return p.commission + p.swap + p.profit; }
+  function cmp(a, b) { return a < b ? -1 : (a > b ? 1 : 0); }
+  function sum(xs) { var s = 0; for (var i = 0; i < xs.length; i++) s += xs[i]; return s; }
+  function secs(t) {      // 'aaaa.mm.gg hh:mm[:ss]' -> secondi (UTC finto: contano le differenze)
+    return Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10), +(t.slice(11, 13) || 0), +(t.slice(14, 16) || 0), +(t.slice(17, 19) || 0)) / 1000;
+  }
+  function dayNum(d) { return Math.round(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86400000); }
+  function dayText(n) { var x = new Date(n * 86400000); return x.getUTCFullYear() + "." + p2(x.getUTCMonth() + 1) + "." + p2(x.getUTCDate()); }
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
+  function minute(t) { return dayNum(t.slice(0, 10)) * 1440 + (+t.slice(11, 13)) * 60 + (+t.slice(14, 16)); }
+  function minuteText(m) { var d = Math.floor(m / 1440), r = m - d * 1440; return dayText(d) + " " + p2(Math.floor(r / 60)) + ":" + p2(r % 60); }
+  function erf(x) {       // come math.erf entro 1e-15: serie per |x| < 2.5, frazione continua di erfc oltre
+    var s = x < 0 ? -1 : 1, a = Math.abs(x);
+    if (a < 2.5) {
+      var term = a, tot = a, n = 0;
+      while (Math.abs(term) > 1e-17 * Math.abs(tot)) { n++; term *= -a * a / n; tot += term / (2 * n + 1); if (n > 200) break; }
+      return s * 2 / Math.sqrt(Math.PI) * tot;
+    }
+    var f = 0;                                    // erfc(a) = exp(-a^2)/sqrt(pi) * 1/(a+ 1/2/(a+ 1/(a+ 3/2/(a+ ...))))
+    for (var k = 60; k >= 1; k--) f = (k / 2) / (a + f);
+    return s * (1 - Math.exp(-a * a) / Math.sqrt(Math.PI) / (a + f));
+  }
+  function grouped(v, dec, sign) {
+    if (dec === undefined) dec = 2;
+    var neg = v < 0 || (v === 0 && 1 / v < 0), s = Math.abs(v).toFixed(dec);
+    var sg = neg ? "−" : (sign ? "+" : "");
+    var parts = s.split("."), head = parts[0], g = [];
+    while (head.length > 3) { g.unshift(head.slice(-3)); head = head.slice(0, -3); }
+    g.unshift(head);
+    return sg + g.join(".") + (parts[1] ? "," + parts[1] : "");
+  }
+  function money(v, cur, sign) { return grouped(v, 2, sign) + (cur ? " " + cur : ""); }
+  function pctText(v, sign, dec) { if (v === null || v === undefined) return "n.d."; if (!isFinite(v)) return "inf"; return grouped(v, dec === undefined ? 2 : dec, sign) + "%"; }
+  function numText(v, dec) { if (v === null || v === undefined) return "n.d."; if (!isFinite(v)) return "inf"; return grouped(v, dec === undefined ? 2 : dec); }
+  function dmy(s) { return s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : ""; }
+
+  // ------------------------------------------------------------ analyzer.balance_info
+  function sortedDeals(acc) {
+    return acc.deals.slice().sort(function (a, b) { return cmp(a.time, b.time) || (+a.id - +b.id); });
+  }
+  function balanceInfo(acc) {
+    var deals = sortedDeals(acc), start = 0, flows = [], gaps = 0, prev = null, others = [];
+    for (var i = 0; i < deals.length; i++) {
+      var d = deals[i], amt = amount(d);
+      if (prev === null) start = d.balance - amt;
+      else if (Math.abs(prev + amt - d.balance) > 0.015) { gaps++; flows.push([d.time, d.balance - amt - prev]); }
+      if (d.cls === "external") flows.push([d.time, amt]);
+      else if (d.cls === "other") others.push([d.time, amt]);
+      prev = d.balance;
+    }
+    if (start <= 0.005 && flows.length) { start = flows[0][1]; flows = flows.slice(1); }
+    var posNet = sum(acc.positions.map(net));
+    var dealNet = sum(deals.filter(function (d) { return d.cls === "market"; }).map(amount));
+    return { start: start - (posNet - dealNet), first_balance: start, flows: flows, gaps: gaps, others: others };
+  }
+  function defaultCapital(acc) {
+    if (!acc.deals.length) { var lb = (acc.live || {}).balance; if (lb) return +lb; }
+    return balanceInfo(acc).start;
+  }
+  function isFl444(p) { var c = String(p.comment || ""); return c.indexOf("FL444_") === 0 || c.indexOf("FL444Y_") === 0; }
+  function stop(p) { return p.exit === "stop" || p.exit === "stop out"; }
+
+  // ------------------------------------------------------------ kpi.py
+  function annualize(totalPct, t0, t1) {          // t0, t1 in secondi (datetime in Python: niente fine del giorno)
+    var years = Math.max(1 / 365.25, (t1 - t0) / 86400 / 365.25);
+    var annualized = years >= 365 / 365.25 - 1e-9;
+    if (totalPct <= -100) return [-100, annualized, years];
+    return [annualized ? (Math.pow(1 + totalPct / 100, 1 / years) - 1) * 100 : totalPct, annualized, years];
+  }
+  function dailyReturns(ops, t0, t1, capital, flows) {
+    var pnl = {}, cash = {}, days = {};
+    ops.forEach(function (o) { pnl[o[0]] = (pnl[o[0]] || 0) + o[1]; days[o[0]] = 1; });
+    flows.forEach(function (o) { cash[o[0]] = (cash[o[0]] || 0) + o[1]; days[o[0]] = 1; });
+    for (var d = Math.floor(t0 / 86400), e = Math.floor(t1 / 86400); d <= e; d++) {
+      var wd = (new Date(d * 86400000).getUTCDay() + 6) % 7;
+      if (wd < 5) days[dayText(d)] = 1;
+    }
+    var keys = Object.keys(days).sort(), out = [], bal = +capital;
+    keys.forEach(function (k) { var p = pnl[k] || 0; out.push([k, bal > 0 ? p / bal : 0]); bal += p + (cash[k] || 0); });
+    return out;
+  }
+  function underwater(rets) {
+    var idx = 1, peak = 1, squares = 0, longest = 0, since = null, last = null;
+    rets.forEach(function (x) {
+      var day = dayNum(x[0]);
+      if (since === null) since = day;
+      last = day;
+      idx *= 1 + x[1];
+      if (idx >= peak) { longest = Math.max(longest, day - since); peak = idx; since = day; }
+      var q = (peak - idx) / peak * 100; squares += q * q;
+    });
+    if (last !== null) longest = Math.max(longest, last - since);
+    return [rets.length ? Math.sqrt(squares / rets.length) : 0, longest];
+  }
+  function psr(rets) {
+    var n = rets.length; if (n < 3) return null;
+    var m = sum(rets) / n, var_ = sum(rets.map(function (x) { return (x - m) * (x - m); })) / n;
+    if (var_ <= 0) return null;
+    var sd = Math.sqrt(var_);
+    var g3 = sum(rets.map(function (x) { return Math.pow(x - m, 3); })) / n / Math.pow(sd, 3);
+    var g4 = sum(rets.map(function (x) { return Math.pow(x - m, 4); })) / n / Math.pow(sd, 4);
+    var sr = m / Math.sqrt(sum(rets.map(function (x) { return (x - m) * (x - m); })) / (n - 1));
+    var den = 1 - g3 * sr + (g4 - 1) / 4 * sr * sr;
+    if (den <= 0) return null;
+    return 50 * (1 + erf(sr * Math.sqrt(n - 1) / Math.sqrt(den) / Math.sqrt(2)));
+  }
+  function kpiCompute(ops, t0, t1, capital, totalPct, ddMoney, ddPct, currency, flows) {
+    var nets = ops.map(function (o) { return o[1]; }), n = nets.length;
+    var wins = nets.filter(function (x) { return x > 0; }), losses = nets.filter(function (x) { return x < 0; });
+    var nt = sum(nets), gw = sum(wins), gl = sum(losses), mean = n ? nt / n : 0;
+    var dev = n > 1 ? Math.sqrt(sum(nets.map(function (x) { return (x - mean) * (x - mean); })) / (n - 1)) : 0;
+    var avgW = wins.length ? gw / wins.length : 0, avgL = losses.length ? gl / losses.length : 0;
+    var an = annualize(totalPct, t0, t1), cagr = an[0];
+    var daily = dailyReturns(ops, t0, t1, capital, flows), rets = daily.map(function (x) { return x[1]; }), nd = rets.length;
+    var md = nd ? sum(rets) / nd : 0;
+    var sd = nd > 1 ? Math.sqrt(sum(rets.map(function (x) { return (x - md) * (x - md); })) / (nd - 1)) : 0;
+    var down = nd ? Math.sqrt(sum(rets.map(function (x) { var y = Math.min(x, 0); return y * y; })) / nd) : 0;
+    var uw = underwater(daily), ulcer = uw[0];
+    var worst = nd ? rets.slice().sort(function (a, b) { return a - b; }).slice(0, Math.max(1, Math.ceil(nd * 0.05))) : [0];
+    return { currency: currency, kpi_n: n, tot: totalPct, net: nt, cagr: cagr, annualized: an[1], span_years: an[2],
+      calmar: ddPct > 0 ? cagr / ddPct : null, recovery: ddMoney > 0 ? nt / ddMoney : null,
+      sharpe: sd > 0 ? md / sd * Math.sqrt(252) : null, sortino: down > 0 ? md / down * Math.sqrt(252) : null,
+      ulcer: ulcer, martin: ulcer > 0 ? cagr / ulcer : null, psr: psr(rets), cvar: sum(worst) / worst.length * 100, n_days: nd,
+      pf_m: gl < 0 ? gw / -gl : null, win_pct_m: n ? 100 * wins.length / n : 0, payoff_m: avgL < 0 ? avgW / -avgL : null,
+      avg_trade_m: mean, avg_w_m: avgW, avg_l_m: avgL, r_exp: avgL < 0 ? mean / -avgL : null, dev_m: dev,
+      sqn: dev > 0 ? mean / dev * Math.sqrt(Math.min(n, 100)) : null, stag_d: uw[1], dd_m: ddMoney, dd_pct: ddPct };
+  }
+
+  // ------------------------------------------------------------ analyzer.analyze (con quant.analyze per tot e mensile)
+  function analyze(acc, capital, d0, d1, symbol, side, fl444) {
+    d0 = d0 || ""; d1 = d1 || ""; symbol = symbol || ""; side = side || "";
+    var info = balanceInfo(acc);
+    var cap = capital ? +capital : info.start;
+    if (cap <= 0) cap = 10000;
+    var allp = acc.positions.slice().sort(function (a, b) { return cmp(a.close_time, b.close_time) || (+a.id - +b.id); });
+    function inRange(t) { return (!d0 || t.slice(0, 10) >= d0) && (!d1 || t.slice(0, 10) <= d1); }
+    var before = function (t) { return d0 && t.slice(0, 10) < d0; };
+    var base = cap + sum(allp.filter(function (p) { return before(p.close_time); }).map(net))
+      + sum(info.flows.filter(function (f) { return before(f[0]); }).map(function (f) { return f[1]; }))
+      + sum(info.others.filter(function (f) { return before(f[0]); }).map(function (f) { return f[1]; }));
+    var sel = allp.filter(function (p) { return inRange(p.close_time) && (!symbol || p.symbol === symbol) && (!side || p.side === side) && (!fl444 || isFl444(p)); });
+    var flows = info.flows.filter(function (f) { return inRange(f[0]); });
+    var others = (!symbol && !side && !fl444) ? info.others.filter(function (f) { return inRange(f[0]); }) : [];
+    var Q = { currency: acc.currency || "", capital: base, positions: sel, gaps: info.gaps, flows: sum(flows.map(function (f) { return f[1]; })),
+              filters: { d0: d0, d1: d1, symbol: symbol, side: side, fl444: !!fl444 }, n: sel.length };
+    if (!sel.length) { Q.empty = true; return Q; }
+    var events = sel.map(function (p) { return [p.close_time, 1, p]; })
+      .concat(flows.map(function (f) { return [f[0], 0, f[1]]; }), others.map(function (f) { return [f[0], 2, f[1]]; }));
+    events.sort(function (a, b) { return cmp(a[0], b[0]) || (a[1] - b[1]); });
+    var bal = base, peak = base, dd = 0, ddp = 0, ddDay = "", dayStart = {}, curDay = null, curve = [];
+    events.forEach(function (e) {
+      var day = e[0].slice(0, 10);
+      if (day !== curDay) { dayStart[day] = bal; curDay = day; }
+      if (e[1] === 0) { bal += e[2]; peak += e[2]; }
+      else {
+        bal += e[1] === 1 ? net(e[2]) : e[2];
+        peak = Math.max(peak, bal);
+        if (peak - bal > dd) { dd = peak - bal; ddDay = day; }
+        ddp = Math.max(ddp, peak > 0 ? (peak - bal) / peak * 100 : 0);
+        curve.push([e[0], bal]);
+      }
+    });
+    var trades = sel.map(function (p) {
+      var ds = dayStart[p.close_time.slice(0, 10)];
+      return { sym: p.symbol, date: p.open_time.slice(0, 10), close: p.close_time.slice(0, 10), pct: ds > 0 ? net(p) / ds * 100 : 0 };
+    });
+    // quant.analyze: la curva composta per giorno di chiusura, sulle operazioni ordinate per (chiusura, apertura, simbolo)
+    var ts = trades.slice().sort(function (a, b) { return cmp(a.close, b.close) || cmp(a.date, b.date) || cmp(a.sym, b.sym); });
+    var byClose = {}; ts.forEach(function (t) { byClose[t.close] = (byClose[t.close] || 0) + t.pct; });
+    var b100 = 100, ym = {};
+    Object.keys(byClose).sort().forEach(function (d) { var f = 1 + byClose[d] / 100; b100 *= f; ym[d.slice(0, 7)] = (ym[d.slice(0, 7)] === undefined ? 1 : ym[d.slice(0, 7)]) * f; });
+    Q.tot = b100 - 100;
+    Q.monthly = {}; Object.keys(ym).forEach(function (k) { Q.monthly[k] = (ym[k] - 1) * 100; });
+    var other = sum(others.map(function (f) { return f[1]; }));
+    if (others.length) {
+      var byd = {};
+      trades.forEach(function (t) { byd[t.close] = (byd[t.close] || 0) + t.pct; });
+      others.forEach(function (f) { var ds = dayStart[f[0].slice(0, 10)] || 0; byd[f[0].slice(0, 10)] = (byd[f[0].slice(0, 10)] || 0) + (ds > 0 ? f[1] / ds * 100 : 0); });
+      var fx = 1; Object.keys(byd).sort().forEach(function (d) { fx *= 1 + byd[d] / 100; });
+      Q.tot = (fx - 1) * 100;
+    }
+    var t0 = Math.min.apply(null, sel.map(function (p) { return secs(p.open_time); }));
+    var t1 = Math.max.apply(null, sel.map(function (p) { return secs(p.close_time); }));
+    var K = kpiCompute(sel.map(function (p) { return [p.close_time.slice(0, 10), net(p)]; }), t0, t1, base, Q.tot, dd, ddp, Q.currency,
+                       flows.map(function (f) { return [f[0].slice(0, 10), f[1]]; }));
+    for (var k in K) Q[k] = K[k];
+    Q.commission = sum(sel.map(function (p) { return p.commission; }));
+    Q.swap = sum(sel.map(function (p) { return p.swap; }));
+    Q.lots = sum(sel.map(function (p) { return p.volume; }));
+    Q.final = bal; Q.curve_m = curve; Q.dd_day = ddDay;
+    Q.stop_n = sel.filter(stop).length; Q.tp_n = sel.filter(function (p) { return p.exit === "tp"; }).length;
+    Q.t0 = t0; Q.t1 = t1;
+    if (others.length) { Q.net_trades = Q.net; Q.net = Q.net + other; Q.recovery = dd > 0 ? (Q.net) / dd : null; }
+    Q.other = other; Q.other_n = others.length;
+    return Q;
+  }
+
+  // ------------------------------------------------------------ analyzer_equity.balance_leverage (senza barre)
+  function decimals(x) {
+    var t = String(Math.round(+x * 1e10) / 1e10);
+    if (t.indexOf("e") >= 0 || t.indexOf(".") < 0) return 0;
+    return t.split(".")[1].replace(/0+$/, "").length;
+  }
+  function symbolDigits(ps) {
+    var out = {};
+    ps.forEach(function (p) { ["open_price", "close_price", "sl", "tp"].forEach(function (k) {
+      if (p[k]) out[p.symbol] = Math.max(out[p.symbol] || 0, decimals(p[k])); }); });
+    return out;
+  }
+  function median(xs) { var s = xs.slice().sort(function (a, b) { return a - b; }), n = s.length, h = n >> 1; return n % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
+  function values(ps, digits) {
+    var out = {}, by = {}, own = {};
+    ps.forEach(function (p) {
+      var pt = Math.pow(10, -(p.symbol in digits ? digits[p.symbol] : 5)), move = p.close_price - p.open_price;
+      if (Math.abs(move) >= 5 * pt && p.volume > 0) {
+        var v = p.profit / ((p.side === "long" ? 1 : -1) * move * p.volume);
+        if (v > 0) (by[p.symbol] = by[p.symbol] || []).push([p.id, v]);
+      }
+    });
+    Object.keys(by).forEach(function (s) { out[s] = median(by[s].map(function (x) { return x[1]; })); by[s].forEach(function (x) { own[x[0]] = x[1]; }); });
+    return [out, own];
+  }
+  var LEVERAGES = [30, 50, 100, 200, 300, 400, 500], MARGIN_SAFE = 300;
+  function accountLeverage(peak) {
+    var rows = LEVERAGES.map(function (L) { return [L, peak > 0 ? L / peak * 100 : Infinity]; });
+    var rec = null; for (var i = 0; i < rows.length; i++) if (rows[i][1] >= MARGIN_SAFE) { rec = rows[i][0]; break; }
+    return [rec, rows];
+  }
+  function leverage(acc, Q) {
+    var flt = Q.filters, d0 = flt.d0, d1 = flt.d1, symbol = flt.symbol, side = flt.side, sel = Q.positions;
+    if (!sel.length) return null;
+    var every = acc.positions, tv = values(every, symbolDigits(every)), typical = tv[0], own = tv[1];
+    var win0 = d0 ? minute(d0 + " 00:00") : Math.min.apply(null, sel.map(function (p) { return minute(p.open_time); }));
+    var win1 = d1 ? minute(d1 + " 23:59") : Math.max.apply(null, sel.map(function (p) { return minute(p.close_time); }));
+    var around = every.filter(function (p) { return (!symbol || p.symbol === symbol) && (!side || p.side === side) && (!flt.fl444 || isFl444(p))
+      && minute(p.open_time) <= win1 && minute(p.close_time) > win0; });
+    var ev = new Map();
+    function at(m) { if (!ev.has(m)) ev.set(m, [new Map(), 0]); return ev.get(m); }
+    var unvalued = {}, measured = 0;
+    around.forEach(function (p) {
+      var typ = typical[p.symbol];
+      if (!typ) { unvalued[p.symbol] = 1; return; }
+      var v = own[p.id] !== undefined ? own[p.id] : 0;
+      v = (0.3 * typ < v && v < 3 * typ) ? v : typ;
+      var a = Math.max(minute(p.open_time), win0), e = Math.min(minute(p.close_time), win1 + 1);
+      if (a >= e) return;
+      measured++;
+      var nm = v * p.volume * p.open_price, x = at(a)[0], y;
+      x.set(p.symbol, (x.get(p.symbol) || 0) + nm);
+      y = at(e)[0]; y.set(p.symbol, (y.get(p.symbol) || 0) - nm);
+    });
+    var base = +Q.capital;
+    sel.forEach(function (p) { var c = minute(p.close_time); if (win0 <= c && c <= win1) at(c)[1] += net(p); });
+    balanceInfo(acc).flows.forEach(function (f) {
+      var t = f[0];
+      if ((d0 && t.slice(0, 10) < d0) || (d1 && t.slice(0, 10) > d1)) return;
+      var m = minute(t);
+      if (m < win0) base += f[1]; else if (m <= win1) at(m)[1] += f[1];
+    });
+    var mins = Array.from(ev.keys()).filter(function (m) { return m <= win1; }).sort(function (a, b) { return a - b; });
+    if (!mins.length) return null;
+    var nom = new Map(), bal = base, segs = [], best = null;
+    mins.forEach(function (m, k) {
+      var e = ev.get(m);
+      e[0].forEach(function (x, s) { nom.set(s, (nom.get(s) || 0) + x); });
+      bal += e[1];
+      var total = 0; nom.forEach(function (x) { if (x > 1e-9) total += x; });
+      if (total <= 1e-9 || bal <= 0) return;
+      var lev = total / bal;
+      segs.push([m, k + 1 < mins.length ? mins[k + 1] : win1 + 1, lev]);
+      if (best === null || lev > best[0]) {
+        var open = []; nom.forEach(function (x, s) { if (x > 1e-9) open.push([s, x]); });
+        open.sort(function (a, b) { return b[1] - a[1]; });
+        best = [lev, m, total, bal, open];
+      }
+    });
+    if (best === null) return null;
+    var order = segs.map(function (s, i) { return i; }).sort(function (a, b) { return segs[a][2] - segs[b][2]; });
+    var wsum = sum(segs.map(function (s) { return s[1] - s[0]; })), acc_ = 0, cw = order.map(function (i) { acc_ += segs[i][1] - segs[i][0]; return acc_ / wsum; });
+    function q(f) { var i = 0; while (i < cw.length && cw[i] < f) i++; return segs[order[Math.min(i, order.length - 1)]][2]; }
+    return { peak: best[0], when: minuteText(best[1]), nominal: best[2], balance: best[3], syms: best[4], median: q(0.5), p99: q(0.99),
+             busy_pct: 100 * wsum / (win1 + 1 - win0), measured: measured, total: around.length, unvalued: Object.keys(unvalued).sort() };
+  }
+
+  // ------------------------------------------------------------ kpi.GRID, SCALE, judge, values
+  var GRID = [["cagr", "CAGR"], ["calmar", "Calmar"], ["sharpe", "Sharpe"], ["sortino", "Sortino"], ["martin", "Martin"], ["psr", "Prob. Sharpe"],
+              ["cvar", "CVaR 95%"], ["pf", "Profit factor"], ["win", "% vincenti"], ["payoff", "Vincita / perdita"], ["avg", "Operazione media"],
+              ["rexp", "Attesa in R"], ["sqn", "SQN"], ["stag", "Stagnazione"]];
+  var SIGNED = ["cagr", "calmar", "sharpe", "sortino", "martin", "avg", "rexp", "sqn"];
+  var SCALE = { sharpe: { key: "sharpe", bad_below: 0.5, good_from: 2, years: 0.5 }, sortino: { key: "sortino", bad_below: 1, good_from: 3, years: 0.5 },
+    calmar: { key: "calmar", bad_below: 0.5, good_from: 3, years: 1 }, psr: { key: "psr", bad_below: 80, years: 0.5 },
+    cvar: { key: "cvar", bad_below: -2, years: 0.5 }, pf: { key: "pf_m", bad_below: 1.2, good_from: 2, ops: 30 },
+    sqn: { key: "sqn", bad_below: 1.6, good_from: 3, ops: 30 }, stag: { key: "stag_d", bad_from: 180, years: 0.5 } };
+  var KEYOF = { cagr: "cagr", calmar: "calmar", sharpe: "sharpe", sortino: "sortino", martin: "martin", psr: "psr", cvar: "cvar", pf: "pf_m",
+                win: "win_pct_m", payoff: "payoff_m", avg: "avg_trade_m", rexp: "r_exp", sqn: "sqn", stag: "stag_d" };
+  function judge(k, K) {
+    var sc = SCALE[k], v = sc ? K[sc.key] : null;
+    if (v === null || v === undefined) return null;
+    if ((sc.years && (K.span_years || 0) < sc.years) || (sc.ops && (K.kpi_n || 0) < sc.ops)) return null;
+    if ((sc.bad_below !== undefined && v < sc.bad_below) || (sc.bad_from !== undefined && v >= sc.bad_from)) return "bad";
+    return sc.good_from !== undefined && v >= sc.good_from ? "good" : null;
+  }
+  function kpiValues(K) {
+    return { cagr: pctText(K.cagr, true), calmar: numText(K.calmar), sharpe: numText(K.sharpe), sortino: numText(K.sortino), martin: numText(K.martin),
+      psr: pctText(K.psr, false, 1), cvar: pctText(K.cvar, true), pf: numText(K.pf_m), win: pctText(K.win_pct_m, false, 1), payoff: numText(K.payoff_m),
+      avg: money(K.avg_trade_m, K.currency, true), rexp: K.r_exp === null ? "n.d." : grouped(K.r_exp, 2, true) + " R", sqn: numText(K.sqn),
+      stag: K.stag_d + " giorni" };
+  }
+  function periodRange(name, today) {
+    var d = today || new Date(), y = d.getFullYear(), m = d.getMonth();
+    function f(x) { return x.getFullYear() + "." + p2(x.getMonth() + 1) + "." + p2(x.getDate()); }
+    if (name === "Tutto") return ["", ""];
+    if (name === "Mese corrente") return [f(new Date(y, m, 1)), f(d)];
+    if (name === "Mese precedente") return [f(new Date(y, m - 1, 1)), f(new Date(y, m, 0))];
+    if (name === "Anno corrente") return [f(new Date(y, 0, 1)), f(d)];
+    if (name === "Anno precedente") return [f(new Date(y - 1, 0, 1)), f(new Date(y - 1, 11, 31))];
+    return null;
+  }
+  return { analyze: analyze, leverage: leverage, accountLeverage: accountLeverage, balanceInfo: balanceInfo, defaultCapital: defaultCapital,
+           net: net, amount: amount, stop: stop, isFl444: isFl444, GRID: GRID, SIGNED: SIGNED, KEYOF: KEYOF, judge: judge, kpiValues: kpiValues,
+           grouped: grouped, money: money, pctText: pctText, numText: numText, dmy: dmy, periodRange: periodRange, erf: erf,
+           PERIODS: ["Tutto", "Mese corrente", "Mese precedente", "Anno corrente", "Anno precedente", "Personalizzato"] };
+})();
+if (typeof module !== "undefined") module.exports = AZ;
+/*CORE-FINE*/
+</script>
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement, tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.initData) {
+    try { tg.ready(); tg.expand(); } catch (e) {}
+    try {
+      if (/^(android|ios)$/.test(tg.platform || "") && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0")
+          && typeof tg.requestFullscreen === "function" && !tg.isFullscreen) tg.requestFullscreen();
+    } catch (e) {}
+    var setTheme = function () { if (tg.colorScheme) root.setAttribute("data-theme", tg.colorScheme); };
+    setTheme(); try { tg.onEvent("themeChanged", setTheme); } catch (e) {}
+  }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function tok(n) { return getComputedStyle(root).getPropertyValue(n).trim(); }
+  function fail(t) { var m = $("msg"); m.textContent = t; m.className = "msg err"; m.hidden = false; $("main").hidden = true; }
+
+  // ------------------------------------------------------------ dati: gist, chiave, decifratura (come la pagina del grafico)
+  function params() { var o = {}; location.hash.replace(/^#/, "").split("&").forEach(function (p) { var i = p.indexOf("="); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
+  function b64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function b64url(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return b64(s); }
+  function utf8(s) { return new TextEncoder().encode(s); }
+  async function hkey(raw) { return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]); }
+  async function hsign(key, data) { return new Uint8Array(await crypto.subtle.sign("HMAC", key, data)); }
+  async function decrypt(blob, k) {
+    var raw = b64(blob.trim());
+    if (raw[0] !== 70 || raw[1] !== 76 || raw[2] !== 49) throw new Error("formato dei dati sconosciuto");
+    var nonce = raw.slice(3, 19), tag = raw.slice(19, 51), ct = raw.slice(51);
+    var key = await hkey(b64url(k)), ke = await hkey(await hsign(key, utf8("enc"))), km = await hkey(await hsign(key, utf8("mac")));
+    var mac = new Uint8Array(nonce.length + ct.length); mac.set(nonce); mac.set(ct, nonce.length);
+    if (!(await crypto.subtle.verify("HMAC", km, tag, mac))) throw new Error("chiave sbagliata o dati alterati");
+    var n = Math.ceil(ct.length / 32), jobs = [];
+    for (var i = 0; i < n; i++) { var c = new Uint8Array(20); c.set(nonce); new DataView(c.buffer).setUint32(16, i, false); jobs.push(hsign(ke, c)); }
+    var ks = await Promise.all(jobs), out = new Uint8Array(ct.length);
+    for (var j = 0; j < ct.length; j++) out[j] = ct[j] ^ ks[j >> 5][j & 31];
+    return JSON.parse(await new Response(new Blob([out]).stream().pipeThrough(new DecompressionStream("deflate"))).text());
+  }
+  async function load() {
+    var p = params();
+    if (p.g && p.r && p.k) {
+      var r = await fetch("https://api.github.com/gists/" + encodeURIComponent(p.g) + "/" + encodeURIComponent(p.r), { headers: { Accept: "application/vnd.github+json" } });
+      if (!r.ok) throw new Error(r.status === 404 ? "dati non trovati su GitHub" : "GitHub ha risposto " + r.status);
+      var j = await r.json(), f = j.files[p.f || Object.keys(j.files)[0]];
+      if (!f) throw new Error("file dei dati assente nel gist");
+      return decrypt(f.truncated ? await (await fetch(f.raw_url)).text() : f.content, p.k);
+    }
+    if (p.u) { var t = await (await fetch(p.u)).text(); return p.k ? decrypt(t, p.k) : JSON.parse(t); }
+    throw new Error("indirizzo senza i dati: aprilo dal pulsante Analyzer del bot");
+  }
+
+  // ------------------------------------------------------------ stato e filtri
+  var D, acc, Q, capUser = {}, showKpi = true;
+  function iso(d) { return d ? d.replace(/\./g, "-") : ""; }
+  function dotted(d) { return d ? d.replace(/-/g, ".") : ""; }
+  function accLabel(a) { return (a.description ? a.description + " · " : "") + a.login + (a.server ? ", " + a.server : ""); }
+
+  function start(data) {
+    D = data;
+    if (!D.accounts || !D.accounts.length) { fail("Nessun conto nell'archivio del bot: il bot non ha ancora ricevuto i deal dai servizi FL444Analyzer."); return; }
+    D.accounts.sort(function (a, b) { return accLabel(a) < accLabel(b) ? -1 : 1; });
+    $("acc").innerHTML = D.accounts.map(function (a, i) { return "<option value='" + i + "'>" + esc(accLabel(a)) + "</option>"; }).join("");
+    var last = null; try { last = localStorage.getItem("fl444az_acc"); } catch (e) {}
+    D.accounts.forEach(function (a, i) { if (a.key === last) $("acc").value = String(i); });
+    $("period").innerHTML = AZ.PERIODS.map(function (p) { return "<option>" + p + "</option>"; }).join("");
+    $("acc").onchange = function () { try { localStorage.setItem("fl444az_acc", D.accounts[+$("acc").value].key); } catch (e) {} openAcc(); };
+    $("period").onchange = function () { var c = $("period").value === "Personalizzato"; $("l_d0").hidden = !c; $("l_d1").hidden = !c; refresh(); };
+    ["view", "d0", "d1", "fl444"].forEach(function (id) { $(id).onchange = refresh; });
+    $("cap").onchange = function () { capUser[acc.key] = +$("cap").value || 0; refresh(); };
+    $("kpi_t").onclick = function () { showKpi = !showKpi; $("kpis").hidden = !showKpi; $("kpi_t").textContent = showKpi ? "nascondi" : "mostra"; };
+    $("foot").textContent = "Dati del bot del " + (D.made || "") + " · formule dell'Analyzer di FL444 Quant";
+    $("msg").hidden = true; $("main").hidden = false;
+    openAcc();
+    window.addEventListener("resize", function () { drawCurve(); });
+  }
+  function openAcc() {
+    acc = D.accounts[+$("acc").value];
+    var syms = {}; acc.positions.forEach(function (p) { syms[p.symbol] = 1; });
+    $("view").innerHTML = ["<option value=''>Conto intero</option>"].concat(Object.keys(syms).sort().map(function (s) { return "<option>" + esc(s) + "</option>"; })).join("");
+    $("cap").value = Math.round((capUser[acc.key] || AZ.defaultCapital(acc)) * 100) / 100;
+    var n = acc.positions.length, lv = acc.live || {};
+    var per = n ? [acc.positions.reduce(function (m, p) { return p.open_time < m ? p.open_time : m; }, "9"), acc.positions.reduce(function (m, p) { return p.close_time > m ? p.close_time : m; }, "")] : null;
+    $("span").textContent = "Archivio " + (per ? AZ.dmy(per[0].slice(0, 10)) + " - " + AZ.dmy(per[1].slice(0, 10)) + " · " + n + " posizioni" : "nessun trade")
+      + (lv.updated ? " · dal vivo " + AZ.dmy(lv.updated.slice(0, 10)) + lv.updated.slice(10, 16) : "")
+      + (lv.balance !== undefined ? " · saldo " + AZ.money(lv.balance, acc.currency) + ", patrimonio " + AZ.money(lv.equity, acc.currency) : "");
+    refresh();
+  }
+  function refresh() {
+    var pr = $("period").value, r = AZ.periodRange(pr);
+    if (!r) r = [dotted($("d0").value), dotted($("d1").value)];
+    var cap = +$("cap").value || 0;
+    Q = AZ.analyze(acc, cap, r[0], r[1], $("view").value, "", $("fl444").checked);
+    render();
+  }
+
+  // ------------------------------------------------------------ riquadri, Analisi avanzata, avvisi
+  function tile(t, v, s, cls, title) {
+    return "<div class='tile' title='" + esc(title || "") + "'><div class='t'>" + esc(t) + "</div><div class='v " + (cls || "") + "'>" + esc(v) + "</div><div class='s'>" + esc(s || "") + "</div></div>";
+  }
+  function levText(v) { var s = AZ.grouped(v, 1); return (Math.abs(v - Math.round(v)) < 0.05 ? s.replace(",0", "") : s) + "x"; }
+  function render() {
+    var cur = acc.currency || "", h = [];
+    if (!Q || Q.empty) {
+      $("tiles").innerHTML = tile("Operazioni", "—", "nessuna operazione con questi filtri");
+      $("kpis").innerHTML = ""; $("notice").hidden = true; $("tpair").innerHTML = ""; $("tmonth").innerHTML = ""; drawCurve(); return;
+    }
+    var pos = Q.net >= 0, col = pos ? "pos" : "neg";
+    h.push(tile("Saldo finale", AZ.money(Q.final, cur), "da " + AZ.money(Q.capital, cur), "", "Il saldo a fine periodo"));
+    h.push(tile("Utile netto", AZ.money(Q.net, cur, true), AZ.pctText(Q.tot, true, 1), col, "Il netto delle posizioni chiuse, e in percentuale del capitale"));
+    h.push(tile("DD sul saldo", AZ.pctText(Q.dd_pct, false, 1), AZ.money(Q.dd_m, cur) + " · alle chiusure", "", "Drawdown massimo del saldo, misurato alle chiusure delle posizioni"));
+    var lv = AZ.leverage(acc, Q);
+    if (lv) {
+      var al = AZ.accountLeverage(lv.peak), rec = al[0];
+      h.push(tile("Leva", levText(lv.peak), (rec ? "conto da 1:" + rec : "oltre 1:500") + " · " + AZ.dmy(lv.when.slice(0, 10)), rec === null ? "neg" : (rec >= 200 ? "warn" : ""),
+        "Picco della leva usata: valore nominale delle posizioni aperte / saldo, il " + AZ.dmy(lv.when.slice(0, 10)) + lv.when.slice(10) +
+        ". Mediana " + levText(lv.median) + ", 99% dei minuti sotto " + levText(lv.p99) + ". Consigliata la leva del conto piu' bassa con il livello di margine almeno al 300%."));
+    } else h.push(tile("Leva", "—", "nessuna posizione misurata"));
+    h.push(tile("Commissioni", AZ.money(Q.commission, cur, true), "swap " + AZ.money(Q.swap, cur, true) + " · " + AZ.grouped(Q.lots) + " lotti", Q.commission < 0 ? "neg" : ""));
+    var t0d = new Date(Q.t0 * 1000), t0s = ("0" + t0d.getUTCDate()).slice(-2) + "/" + ("0" + (t0d.getUTCMonth() + 1)).slice(-2) + "/" + t0d.getUTCFullYear();
+    h.push(tile("Operazioni", String(Q.n), "dal " + t0s + " · stop " + Q.stop_n + " · tp " + Q.tp_n, "", "Posizioni chiuse nel periodo, e quante allo stop o al take profit del broker"));
+    h.push(tile("Fattore di recupero", AZ.numText(Q.recovery), "netto / drawdown", "", "Utile netto / drawdown massimo in denaro"));
+    h.push(tile("Rendimento", AZ.pctText(Q.tot, true, 1), Q.annualized ? "annuo (CAGR) " + AZ.pctText(Q.cagr, true, 1) : "annuo: sotto l'anno", col));
+    $("tiles").innerHTML = h.join("");
+    var vals = AZ.kpiValues(Q);
+    $("kpis").innerHTML = AZ.GRID.map(function (g) {
+      var k = g[0], j = AZ.judge(k, Q), v = Q[AZ.KEYOF[k]], neg = AZ.SIGNED.indexOf(k) >= 0 && v !== null && v < 0;
+      return "<div class='kpi " + (j || "") + "'><div class='t'>" + esc(g[1]) + "</div><div class='v" + (neg ? " neg" : "") + "'>" + esc(vals[k]) + "</div></div>";
+    }).join("");
+    var warn = [];
+    if (Q.flows) warn.push("Depositi e prelievi nel periodo: " + AZ.money(Q.flows, cur, true) + ", non contati come profitto.");
+    if (Q.gaps) warn.push("Nell'archivio mancano dei periodi: " + Q.gaps + " salti del saldo, non contati come risultato.");
+    if (Q.other_n) warn.push("Altri movimenti (dividendi, interessi, commissioni del broker): " + AZ.money(Q.other, cur, true) + ", nell'utile netto.");
+    $("notice").textContent = warn.join(" "); $("notice").hidden = !warn.length;
+    tables(cur);
+    drawCurve();
+  }
+  function tables(cur) {
+    var ps = Q.positions, syms = {}, rows = [];
+    ps.forEach(function (p) { (syms[p.symbol] = syms[p.symbol] || []).push(p); });
+    Object.keys(syms).sort().forEach(function (s) {
+      var g = syms[s], nt = 0, cm = 0, lo = Infinity, hi = 0;
+      g.forEach(function (p) { nt += AZ.net(p); cm += p.commission; lo = Math.min(lo, p.volume); hi = Math.max(hi, p.volume); });
+      var c = nt > 0 ? "pos" : "neg";
+      rows.push("<tr><td>" + esc(s) + "</td><td>" + g.length + "</td><td>" + g.filter(AZ.stop).length + "</td><td class='" + c + "'>" + AZ.grouped(nt, 2, true)
+        + "</td><td class='" + c + "'>" + AZ.grouped(nt / Q.capital * 100, 2, true) + "%</td><td>" + AZ.grouped(cm) + "</td><td>" + AZ.grouped(lo) + "</td><td>" + AZ.grouped(hi) + "</td></tr>");
+    });
+    $("tpair").innerHTML = "<tr><th>Voce</th><th>Op.</th><th>Stop</th><th>Utile</th><th>Utile %</th><th>Comm.</th><th>Lotto min</th><th>Lotto max</th></tr>" + rows.join("");
+    var months = {}; ps.forEach(function (p) { var m = p.close_time.slice(0, 7); months[m] = (months[m] || 0) + AZ.net(p); });
+    var stamps = Q.curve_m.map(function (c) { return c[0].slice(0, 7); }), mr = [];
+    Object.keys(months).sort().forEach(function (mo) {
+      var v = months[mo], j = 0; while (j < stamps.length && stamps[j] < mo) j++;
+      var b0 = j > 0 ? Q.curve_m[j - 1][1] : Q.capital, pm = Q.monthly[mo];
+      if (pm === undefined) pm = b0 ? v / b0 * 100 : 0;
+      var c = v > 0 ? "pos" : "neg";
+      mr.push("<tr><td>" + mo.slice(5, 7) + "/" + mo.slice(0, 4) + "</td><td class='" + c + "'>" + AZ.grouped(v, 2, true) + "</td><td class='" + c + "'>"
+        + AZ.grouped(v / Q.capital * 100, 2, true) + "%</td><td class='" + c + "'>" + AZ.grouped(pm, 2, true) + "%</td></tr>");
+    });
+    $("tmonth").innerHTML = "<tr><th>Mese</th><th>Utile</th><th>% capitale</th><th>% saldo</th></tr>" + mr.reverse().join("");
+  }
+
+  // ------------------------------------------------------------ la curva: utile cumulato per operazione
+  var pts = [];
+  function drawCurve() {
+    var cv = $("cv"), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
+    pts = [];
+    if (!Q || Q.empty) { $("curve_l").textContent = ""; return; }
+    var ys = [0], tot = 0; Q.positions.forEach(function (p) { tot += AZ.net(p); ys.push(tot); });
+    $("curve_l").textContent = (Q.filters.symbol || "conto") + ": " + AZ.grouped(tot, 0, true) + " " + (acc.currency || "") + " (DD sul saldo " + AZ.grouped(Q.dd_pct, 1) + "%)";
+    var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys); if (hi === lo) { hi += 1; lo -= 1; }
+    var padL = 46, padR = 8, padT = 8, padB = 18, W = r.width - padL - padR, H = r.height - padT - padB;
+    var X = function (i) { return padL + (ys.length > 1 ? i / (ys.length - 1) : 0) * W; }, Y = function (v) { return padT + (hi - v) / (hi - lo) * H; };
+    g.font = "11px " + tok("--font-num"); g.fillStyle = tok("--muted"); g.strokeStyle = tok("--line"); g.lineWidth = 1;
+    var step = niceStep((hi - lo) / 5);
+    for (var v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      var y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + W, y); g.stroke();
+      g.textAlign = "right"; g.fillText(AZ.grouped(v, 0), padL - 4, y + 4);
+    }
+    var xs = niceStep((ys.length - 1) / 6) || 1;
+    g.textAlign = "center";
+    for (var i = 0; i < ys.length; i += Math.max(1, Math.round(xs))) g.fillText(String(i), X(i), padT + H + 14);
+    g.strokeStyle = tok("--curve"); g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+    ys.forEach(function (y, i) { if (i) g.lineTo(X(i), Y(y)); else g.moveTo(X(i), Y(y)); pts.push([X(i), Y(y), i, y]); });
+    g.stroke();
+  }
+  function niceStep(x) { if (!(x > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(x))), m = x / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+  function hover(ev) {
+    if (!pts.length) return;
+    var cv = $("cv"), r = cv.getBoundingClientRect(), t = ev.touches ? ev.touches[0] : ev, x = t.clientX - r.left, best = pts[0];
+    pts.forEach(function (p) { if (Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p; });
+    var tip = $("tip"), i = best[2];
+    var p = i > 0 ? Q.positions[i - 1] : null;
+    tip.innerHTML = p ? "<b>" + i + "</b> · " + esc(p.symbol) + " " + (p.side === "long" ? "buy" : "sell") + " " + AZ.grouped(p.volume) + "<br>" + AZ.dmy(p.close_time.slice(0, 10)) + p.close_time.slice(10, 16)
+      + " · " + AZ.money(AZ.net(p), acc.currency, true) + "<br>cumulato " + AZ.money(best[3], acc.currency, true) : "inizio";
+    tip.hidden = false;
+    var w = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(r.width - w, best[0] - w / 2)) + "px"; tip.style.top = Math.max(0, best[1] - tip.offsetHeight - 10) + "px";
+  }
+  $("cv").addEventListener("mousemove", hover); $("cv").addEventListener("touchstart", hover, { passive: true }); $("cv").addEventListener("touchmove", hover, { passive: true });
+  $("cv").addEventListener("mouseleave", function () { $("tip").hidden = true; });
+
+  if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") { fail("Questo browser non sa decifrare i dati: aggiorna Telegram o il browser."); return; }
+  window.addEventListener("hashchange", function () { location.reload(); });
+  load().then(start).catch(function (e) { fail("Analyzer non disponibile: " + (e && e.message ? e.message : e)); });
+})();
+</script>
+</body>
+</html>
