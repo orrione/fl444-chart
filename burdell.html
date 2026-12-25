@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="it">
 <head>
-<!-- Il grafico di BURDELL (EA 13.95, bot 1.13, servizio BUR26Chart 1.00; 23/12/2026).
+<!-- Il grafico di BURDELL (EA 13.95, bot 1.13, servizio BUR26Chart 1.00; 23/12/2026) e i grafici della volatilità (EA 14.00, bot 1.15, servizio 1.10; 25/12/2026).
      Indirizzo: burdell.html#g=<gist>&r=<revisione>&f=<file>&k=<chiave>. Il pezzo dopo # non arriva a nessun server.
      I dati stanno cifrati in un gist segreto: "FL1" + nonce + tag + dati (HMAC-SHA256), lo stesso formato di index.html. -->
 <meta charset="utf-8">
@@ -36,6 +36,10 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .p { cursor:pointer; } .p.no { opacity:.38; } .p.si { background:var(--on); margin:0 -6px; padding-left:6px; padding-right:6px; border-radius:6px; }
 .riga { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); display:flex; justify-content:space-between; }
 .err { color:var(--loss); font-weight:600; }
+:root { --s-b:#eb6834; } :root[data-theme="dark"] { --s-b:#d95926; }
+.kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; } .kpi b { display:block; font:600 21px/1.25 var(--ui); } .kpi b small { font-size:12px; font-weight:500; color:var(--muted); }
+.vc { height:210px; margin:0 -4px; } .leg { font-size:12.5px; display:flex; flex-wrap:wrap; gap:1px 14px; margin-bottom:4px; } .leg i { display:inline-block; width:14px; border-top:2px solid; vertical-align:middle; margin-right:5px; }
+.vt { width:100%; border-collapse:collapse; font-size:12.5px; } .vt td,.vt th { padding:4px 2px; border-top:1px solid var(--line); text-align:right; font-variant-numeric:tabular-nums; } .vt td:first-child,.vt th:first-child { text-align:left; } .vt th { color:var(--muted); font-weight:500; }
 </style>
 </head>
 <body>
@@ -105,7 +109,88 @@ button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   }
   function errore(e) { $("sub").textContent = "Grafico non disponibile: " + (e && e.message ? e.message : e); $("sub").className = "err"; $("chart").style.display = "none"; }
 
+  // ---------- la volatilità e le distanze ----------
+  // Le stesse formule del motore (ParamsAt e BuildEurChf): i dati sono di MT5, i parametri quelli del menu dell'EA.
+  function volConti(D) {
+    var a = D.par, P = { ada: a[0], bThr: a[1], bMin: a[4], fl: a[5], mThr: a[6], mMin: a[9], molt: a[10], ref: a[11], W: a[12], mode: a[13], sett: a[14], div: a[16] || 1, fac: a[17], ec: a[19], eW: a[20], quota: a[21], soglia: a[22], ecDa: a[23], maxM: a[24], refSrc: a[25], rDa: a[26], rA: a[27] };
+    var t = D.adr.map(function (x) { return x[0]; }), v = D.adr.map(function (x) { return x[1] / P.div; }), S = [0], Q = [0], i, k;
+    v.forEach(function (x) { S.push(S[S.length - 1] + x); Q.push(Q[Q.length - 1] + x * x); });
+    if (P.refSrc === 1) { var z = v.filter(function (x, j) { return t[j] >= P.rDa && t[j] <= P.rA; }); if (z.length) P.ref = z.reduce(function (x, y) { return x + y; }, 0) / z.length; }
+    function sett(x) { return Math.floor((x / 86400 + 3) / 7); }
+    // EUR e CHF, appaiati per data: la media a eW giorni finisce al giorno stesso, che porta già solo giorni chiusi
+    var chf = {}, e = [], ecV = {}, se = 0, sc = 0; D.chf.forEach(function (x) { chf[x[0]] = x[1]; });
+    D.eur.forEach(function (x) { if (chf[x[0]] !== undefined) e.push([x[0], x[1] / P.div / 1e-4, chf[x[0]] / P.div / 1e-4]); });
+    for (i = 0; i < e.length; i++) {
+      se += e[i][1]; sc += e[i][2]; if (i >= P.eW) { se -= e[i - P.eW][1]; sc -= e[i - P.eW][2]; }
+      if (i >= P.eW + 5) ecV[e[i][0]] = ((se + sc) / P.eW / 2 / 12 * P.bMin + P.bMin) / 2;
+    }
+    var R = [], ue = 0;
+    for (i = 0; i < v.length; i++) {
+      while (ue < e.length && e[ue][0] <= t[i]) ue++;
+      var f = i; if (P.sett) while (f > 0 && sett(t[f - 1]) >= sett(t[i])) f--;
+      if (f < P.W) continue;
+      var m = (S[f] - S[f - P.W]) / P.W, r = m / P.ref;
+      if (P.mode > 0) { var sd = Math.sqrt(Math.max(0, (Q[f] - Q[f - P.W] - P.W * m * m) / (P.W - 1))); if (m <= P.ref + (P.mode === 2 ? 2 : 1) * sd) r = 1; }
+      if (!P.ada) r = 1;
+      var thr = P.bThr * r * P.molt, mo = P.bMin * r * P.molt; if (P.fl) { thr = Math.max(thr, P.mThr * P.molt); mo = Math.max(mo, P.mMin * P.molt); }
+      var adr2 = v[i] * P.div * P.fac / D.point, mx = P.maxM > 0 ? P.maxM : adr2, me = null, u = ue ? e[ue - 1] : null;
+      if (P.ec && u && ecV[u[0]] && !(P.ecDa > 0 && t[i] < P.ecDa) && !(P.quota <= 0 && P.soglia > 0 && adr2 < P.soglia)) me = P.quota > 0 ? Math.min(ecV[u[0]], P.quota * adr2) : ecV[u[0]];
+      R.push({ t: t[i], adr: v[i], med: m, r: r, thr: thr, mo: mo, me: me, min: Math.max(mo, me || 0), max: mx, eur: u && u[1], chf: u && u[2] });
+    }
+    // se l'ADR restasse a x: la distanza fra n giorni di mercato
+    function fra(x, n) {
+      var s = 0, j, q = v.length; for (j = q + n - P.W; j < q; j++) if (j >= 0) s += v[j];
+      s += x * Math.min(n, P.W); var y = P.bThr * (P.ada ? s / P.W / P.ref : 1) * P.molt; return P.fl ? Math.max(y, P.mThr * P.molt) : y; }
+    return { P: P, R: R, fra: fra, escono: v.slice(v.length - P.W, v.length - P.W + 20).reduce(function (x, y) { return x + y; }, 0) / Math.min(20, P.W) };
+  }
+  function volatilita(D) {
+    if (!D.adr || !D.adr.length || !D.par || D.par.length < 28) throw new Error("dati della volatilità vuoti");
+    var C = volConti(D), P = C.P, R = C.R, u = R[R.length - 1], hoEc = P.ec && D.eur.length && D.chf.length; if (!u) throw new Error("lo storico giornaliero è troppo corto");
+    var nome = /^XAU/.test(D.sym) ? "dell'oro" : "di " + D.sym;
+    function g(t) { var d = new Date(t * 1000); return p2(d.getUTCDate()) + "/" + p2(d.getUTCMonth() + 1) + "/" + d.getUTCFullYear(); }
+    function pt(x) { return it(Math.round(x), 0); }
+    document.title = "Volatilità Burdell"; $("title").textContent = D.sym + " " + D.tf + " · Volatilità e distanze"; $("sub").textContent = "dati di MT5 fino al " + g(u.t);
+    ["chart", "open", "closed"].forEach(function (i) { $(i).style.display = "none"; });
+    var app = $("cards"), h = '<div class="card"><h2>Oggi</h2><div class="kpi"><div class="muted">Start → Threshold<b>' + pt(u.thr) + ' <small>punti</small></b></div><div class="muted">Corridoio minimo<b>' + pt(u.min) + ' <small>punti</small></b></div><div class="muted">Corridoio massimo<b>' + pt(u.max) + ' <small>punti</small></b></div><div class="muted">ADR ' + nome + "<b>" + it(u.adr, 1) + "</b></div></div>";
+    var uso = D.uso || [], indietro = uso.length > 3 && uso[3] > 0 && uso[3] < u.t;
+    if (indietro) h += '<div class="riga err">L\'EA usa dati fermi al ' + g(uso[3]) + ": per lui la Threshold sta a " + pt(uso[0]) + " punti e il minimo è " + pt(uso[1]) + ".</div>";
+    else if (uso.length > 1 && Math.abs(uso[0] - u.thr) > 1.5) h += '<div class="riga err">L\'EA in questo momento usa ' + pt(uso[0]) + " punti.</div>";
+    h += "</div>";
+    app.style.gridTemplateColumns = "minmax(0,1fr)"; app.innerHTML = h;
+    var L = [];
+    function pannello(titolo, sotto, serie, dec, rif) {
+      var c = document.createElement("div"); c.className = "card"; c.innerHTML = "<h2>" + titolo + '</h2><div class="muted">' + sotto + '</div><div class="leg"></div><div class="vc" role="img" aria-label="' + titolo + '"></div>'; app.appendChild(c);
+      var ch = LightweightCharts.createChart(c.querySelector(".vc"), { autoSize: true, layout: { background: { type: "solid", color: tok("--surface") }, textColor: tok("--muted"), fontFamily: tok("--num"), fontSize: 11 },
+        grid: { vertLines: { visible: false }, horzLines: { color: tok("--line") } }, rightPriceScale: { borderVisible: false, scaleMargins: { top: .08, bottom: .06 } }, timeScale: { borderColor: tok("--line"), rightOffset: 2, minBarSpacing: .1 },
+        crosshair: { mode: 0, horzLine: { visible: false, labelVisible: false } }, handleScroll: { vertTouchDrag: false }, localization: { locale: "it-IT", priceFormatter: function (x) { return it(x, dec); }, timeFormatter: g } });
+      var col = [tok("--accent"), tok("--s-b")], ss = serie.map(function (s, i) {
+        var l = ch.addLineSeries({ color: col[i], lineWidth: 2, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: "price", precision: dec, minMove: dec ? .1 : 1 } });
+        l.setData(R.filter(function (x) { return x[s[1]] !== null && x[s[1]] !== undefined; }).map(function (x) { return { time: x.t, value: x[s[1]] }; })); return l; });
+      if (rif) ss[0].createPriceLine({ price: rif, color: tok("--muted"), lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
+      function leg(x) { c.querySelector(".leg").innerHTML = "<span>" + g(x.t) + "</span>" + serie.map(function (s, i) { return '<span><i style="border-color:' + col[i] + '"></i>' + s[0] + " <b>" + (x[s[1]] === null || x[s[1]] === undefined ? "–" : it(x[s[1]], dec)) + "</b></span>"; }).join("") + (rif ? '<span class="muted">- - ' + it(rif, dec) + "</span>" : ""); }
+      leg(u); ch.subscribeCrosshairMove(function (m) { var x = m.time && R.filter(function (y) { return y.t === m.time; })[0]; leg(x || u); });
+      L.push(ch);
+    }
+    pannello("Volatilità " + nome, "L'ADR a " + D.par[15] + " giorni diviso " + it(P.div, 1) + ", e la sua media su " + P.W + " giorni di mercato: è la media che decide le distanze. Tratteggiato, il riferimento.", [["ADR", "adr"], ["Media", "med"]], 1, P.ref);
+    pannello("Distanza Start → Threshold", "In punti. Segue la media qui sopra" + (P.fl ? "; il tratteggio è il minimo, sotto non scende" : "") + ".", [["Distanza", "thr"]], 0, P.fl ? P.mThr * P.molt : 0);
+    if (hoEc) {
+      pannello("Volatilità di EUR/USD e USD/CHF", "In pip. Non tocca la Threshold: serve solo al corridoio minimo.", [["EUR/USD", "eur"], ["USD/CHF", "chf"]], 1, 0);
+      pannello("Corridoio minimo, i due valori", "In punti: vale sempre il più alto.", [[/^XAU/.test(D.sym) ? "Dall'oro" : "Dal simbolo", "mo"], ["Da EUR e CHF", "me"]], 0, 0);
+    } else pannello("Corridoio minimo", P.ec ? "In punti. EURUSD e USDCHF non hanno risposto: qui manca il loro valore." : "In punti. Il minimo da EUR e CHF è spento nel menu.", [["Minimo", "mo"]], 0, 0);
+    var sale = C.escono < u.adr, c = document.createElement("div"); c.className = "card";
+    c.innerHTML = "<h2>Come si calcola, coi numeri di oggi</h2>" + (P.ada ? [["Media di " + P.W + " giorni", it(u.med, 1)], ["diviso il riferimento " + it(P.ref, 2), "× " + it(u.r, 3)], ["Threshold: " + pt(P.bThr * P.molt) + " × " + it(u.r, 3), pt(u.thr)], ["Minimo: " + pt(P.bMin * P.molt) + " × " + it(u.r, 3), pt(u.mo)]].concat(hoEc && u.me ? [["Minimo da EUR e CHF", pt(u.me)]] : []).concat([[P.maxM > 0 ? "Massimo, scritto nel menu" : "Massimo: dall'ADR di oggi, non dalla media", pt(u.max)]]).map(function (x) { return '<div class="lv" style="grid-template-columns:1fr auto"><b>' + x[0] + '</b><span class="n">' + x[1] + "</span></div>"; }).join("") : '<div class="muted">I parametri adattivi sono spenti nel menu: le distanze non seguono la volatilità.</div>');
+    app.appendChild(c);
+    if (P.ada) { c = document.createElement("div"); c.className = "card";
+      c.innerHTML = "<h2>E nei prossimi giorni?</h2><div class=\"muted\">Dalla media stanno per uscire giorni con l'ADR a circa " + it(C.escono, 1) + ", e ne entrano a " + it(u.adr, 1) + ": per ora la distanza tende a " + (sale ? "salire" : "scendere") + ". Se l'ADR restasse fermo (è un conto, non una previsione):</div><table class=\"vt\"><tr><th>ADR fermo a</th><th>20 giorni</th><th>60</th><th>120</th></tr>" +
+        [u.adr * 1.5, u.adr, P.ref].map(function (x, i) { return "<tr><td>" + it(x, 1) + [" (una volta e mezza)", " (come oggi)", " (riferimento)"][i] + "</td>" + [20, 60, 120].map(function (n) { return "<td>" + pt(C.fra(x, n)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>"; app.appendChild(c); }
+    var per = 0; function periodo(i) { per = i; var n = [0, 252, 126, 63][i]; L.forEach(function (x) { x.timeScale().setVisibleLogicalRange({ from: n ? R.length - n : 0, to: R.length + 1 }); }); $("chips").textContent = "";
+      ["Tutto", "1 anno", "6 mesi", "3 mesi"].forEach(function (t, k) { var b = document.createElement("button"); b.type = "button"; b.textContent = t; b.setAttribute("aria-pressed", k === per); b.onclick = function () { periodo(k); }; $("chips").appendChild(b); }); }
+    periodo(0);
+    $("foot").textContent = "Giornaliere lette da MT5 alla richiesta; parametri del menu di BURDELL " + D.ea + ". Il valore di un giorno conta solo i giorni chiusi prima. Ultimo prezzo: " + dt(D.now) + ", ora del server.";
+  }
+
   function avvia(D) {
+  if (D.kind === "volatilita") return volatilita(D);
   if (D.kind !== "burdell" || !D.candles || !D.candles.length || !D.corridors.length) throw new Error("dati del grafico vuoti");
   valuta = D.cur || "EUR";
   var last = D.candles[D.candles.length - 1][4], on = {}, sel = 0, pos = true;
