@@ -43,6 +43,7 @@ body { font-family: var(--font-ui); font-size: 15px; line-height: 1.4;
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .sub { color: var(--muted); font-size: 13px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+[hidden] { display: none !important; }   /* l'attributo vince sugli stili delle classi (nascondi, Dal e Al) */
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .filters label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .filters .wide { grid-column: 1 / -1; }
