@@ -39,7 +39,8 @@ body { font-family: var(--font-ui); font-size: 15px; line-height: 1.4;
   padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
   padding-top: calc(12px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
   padding-bottom: calc(20px + var(--tg-safe-area-inset-bottom, 0px)); }
-.app { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.app, #main { display: flex; flex-direction: column; gap: 10px; }
+.app { max-width: 900px; margin: 0 auto; }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
 .sub { color: var(--muted); font-size: 13px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
@@ -58,6 +59,17 @@ select, input { font: inherit; font-size: 14px; color: var(--fg); background: va
 .tile .v { font-family: var(--font-num); font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .s { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+/* l'Analisi avanzata: la fascia intera apre e chiude, la scheda scende sotto con uno scorrimento */
+.adv { padding: 0; overflow: hidden; }
+.adv-h { width: 100%; display: flex; justify-content: space-between; align-items: center; font: inherit; font-size: 14px;
+  font-weight: 600; color: var(--fg); background: none; border: 0; padding: 11px 12px; cursor: pointer; text-align: left;
+  -webkit-tap-highlight-color: transparent; }
+.adv-h .chev { color: var(--muted); font-size: 18px; line-height: 1; transition: transform .25s ease; }
+.adv.open .adv-h .chev { transform: rotate(180deg); }
+.adv-b { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease; background: var(--s2); }
+.adv.open .adv-b { grid-template-rows: 1fr; border-top: 1px solid var(--line); }
+.adv-b > div { min-height: 0; overflow: hidden; }
+.adv-b .kpis { padding: 10px 12px; }
 @media (min-width: 640px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
 .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--surface); }
 .kpi .t { font-size: 11.5px; color: var(--muted); }
@@ -102,9 +114,9 @@ details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
     </div>
     <div class="tiles" id="tiles"></div>
     <div class="notice" id="notice" hidden></div>
-    <div class="card">
-      <div class="sec">Analisi avanzata <button id="kpi_t">mostra</button></div>
-      <div class="kpis" id="kpis" hidden></div>
+    <div class="card adv" id="adv">
+      <button class="adv-h" id="kpi_t" aria-expanded="false" aria-controls="kpis">Analisi avanzata <span class="chev">&#9662;</span></button>
+      <div class="adv-b"><div><div class="kpis" id="kpis"></div></div></div>
     </div>
     <div class="card">
       <div class="sec">Utile cumulato <span class="sub" id="curve_l"></span></div>
@@ -522,7 +534,7 @@ if (typeof module !== "undefined") module.exports = AZ;
     $("period").onchange = function () { var c = $("period").value === "Personalizzato"; $("l_d0").hidden = !c; $("l_d1").hidden = !c; refresh(); };
     ["view", "d0", "d1", "fl444"].forEach(function (id) { $(id).onchange = refresh; });
     $("cap").onchange = function () { capUser[acc.key] = +$("cap").value || 0; refresh(); };
-    $("kpi_t").onclick = function () { showKpi = !showKpi; $("kpis").hidden = !showKpi; $("kpi_t").textContent = showKpi ? "nascondi" : "mostra"; };
+    $("kpi_t").onclick = function () { showKpi = !showKpi; $("adv").classList.toggle("open", showKpi); $("kpi_t").setAttribute("aria-expanded", String(showKpi)); };
     $("foot").textContent = "Dati del bot del " + (D.made || "") + " · formule dell'Analyzer di FL444 Quant";
     $("msg").hidden = true; $("main").hidden = false;
     openAcc();
